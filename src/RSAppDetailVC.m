@@ -1,8 +1,67 @@
 #import "RSAppDetailVC.h"
 #import <QuartzCore/QuartzCore.h>
 
+#pragma mark - Полноэкранный просмотр скриншота
+
+@interface RSShotViewerVC : UIViewController {
+    UIImage *_image;
+}
+- (id)initWithImage:(UIImage *)image;
+@end
+
+@implementation RSShotViewerVC
+
+- (id)initWithImage:(UIImage *)image {
+    self = [super initWithNibName:nil bundle:nil];
+    if (self) {
+        _image = [image retain];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [_image release];
+    [super dealloc];
+}
+
+- (void)loadView {
+    UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    v.backgroundColor = [UIColor blackColor];
+    v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.view = v;
+    [v release];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+
+    UIImageView *iv = [[UIImageView alloc] initWithFrame:self.view.bounds];
+    iv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    iv.contentMode = UIViewContentModeScaleAspectFit;
+    iv.image = _image;
+    [self.view addSubview:iv];
+    [iv release];
+
+    self.navigationItem.rightBarButtonItem = [[[UIBarButtonItem alloc]
+        initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+        target:self action:@selector(close)] autorelease];
+
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(close)];
+    [self.view addGestureRecognizer:tap];
+    [tap release];
+}
+
+- (void)close {
+    [self dismissModalViewControllerAnimated:YES];
+}
+
+@end
+
+#pragma mark - Карточка приложения
+
 @implementation RSAppDetailVC {
     NSDictionary *_app;
+    NSArray *_shots;
 }
 
 - (id)initWithApp:(NSDictionary *)app {
@@ -16,6 +75,7 @@
 
 - (void)dealloc {
     [_app release];
+    [_shots release];
     [super dealloc];
 }
 
@@ -23,7 +83,7 @@
     UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
     scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     scroll.alwaysBounceVertical = YES;
-	scroll.backgroundColor = [UIColor whiteColor];
+    scroll.backgroundColor = [UIColor whiteColor];
     self.view = scroll;
     [scroll release];
 }
@@ -92,14 +152,62 @@
     [btn addTarget:self action:@selector(downloadTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:btn];
 
-    UILabel *descTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, 226, w - 32, 22)];
+    // Раскладка ниже хедера: скриншоты (если есть), затем описание
+    CGFloat y = 226;
+
+    [_shots release];
+    _shots = [[_app objectForKey:@"screenshots"] retain];
+
+    if (_shots.count > 0) {
+        UILabel *shotsTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, y, w - 32, 22)];
+        shotsTitle.text = @"Скриншоты";
+        shotsTitle.font = [UIFont boldSystemFontOfSize:16];
+        shotsTitle.textColor = [UIColor colorWithWhite:0.3 alpha:1.0];
+        [self.view addSubview:shotsTitle];
+        [shotsTitle release];
+
+        y += 28;
+
+        CGFloat cellW = 150, cellH = 225, gap = 12;
+        UIScrollView *shotsScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y, w, cellH + 4)];
+        shotsScroll.showsHorizontalScrollIndicator = NO;
+        shotsScroll.contentSize = CGSizeMake(16 + _shots.count * (cellW + gap), cellH);
+        shotsScroll.backgroundColor = [UIColor whiteColor];
+        [self.view addSubview:shotsScroll];
+        [shotsScroll release];
+
+        for (int i = 0; i < (int)_shots.count; i++) {
+            UIImageView *shot = [[UIImageView alloc] initWithFrame:CGRectMake(16 + i * (cellW + gap), 2, cellW, cellH)];
+            shot.tag = 500 + i;
+            shot.layer.cornerRadius = 8.0;
+            shot.clipsToBounds = YES;
+            shot.backgroundColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+            shot.contentMode = UIViewContentModeScaleAspectFill;
+
+            UITapGestureRecognizer *t = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(shotTapped:)];
+            t.tag = i;
+            [shot addGestureRecognizer:t];
+            [t release];
+
+            [shotsScroll addSubview:shot];
+            [shot release];
+
+            [self loadImage:[_shots objectAtIndex:i] intoTag:i];
+        }
+
+        y += cellH + 12;
+    }
+
+    UILabel *descTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, y, w - 32, 22)];
     descTitle.text = @"Описание";
     descTitle.font = [UIFont boldSystemFontOfSize:16];
     descTitle.textColor = [UIColor colorWithWhite:0.3 alpha:1.0];
     [self.view addSubview:descTitle];
     [descTitle release];
 
-    UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 252, w - 32, 40)];
+    y += 26;
+
+    UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, y, w - 32, 40)];
     desc.text = [_app objectForKey:@"desc"];
     if (!desc.text || desc.text.length == 0) desc.text = @"Описание отсутствует.";
     desc.font = [UIFont systemFontOfSize:14];
@@ -107,12 +215,38 @@
     desc.numberOfLines = 0;
     desc.lineBreakMode = NSLineBreakByWordWrapping;
     CGFloat h = [desc sizeThatFits:CGSizeMake(w - 32, CGFLOAT_MAX)].height;
-    desc.frame = CGRectMake(16, 252, w - 32, h + 4);
+    desc.frame = CGRectMake(16, y, w - 32, h + 4);
     [self.view addSubview:desc];
     [desc release];
 
     UIScrollView *scroll = (UIScrollView *)self.view;
-    scroll.contentSize = CGSizeMake(w, 252 + h + 40);
+    scroll.contentSize = CGSizeMake(w, y + h + 40);
+}
+
+- (void)loadImage:(NSString *)urlString intoTag:(int)tag {
+    if (!urlString || urlString.length < 5) return;
+    UIImageView *shot = (UIImageView *)[self.view viewWithTag:500 + tag];
+    if (!shot) return;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:urlString]]];
+        if (img) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UIImageView *v = (UIImageView *)[self.view viewWithTag:500 + tag];
+                if (v) v.image = img;
+            });
+        }
+    });
+}
+
+- (void)shotTapped:(UITapGestureRecognizer *)t {
+    UIImageView *shot = (UIImageView *)[t.view viewWithTag:500 + t.tag];
+    if (!shot || !shot.image) return;
+    RSShotViewerVC *viewer = [[RSShotViewerVC alloc] initWithImage:shot.image];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:viewer];
+    nav.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+    [self presentModalViewController:nav animated:YES];
+    [nav release];
+    [viewer release];
 }
 
 - (void)downloadTapped {
