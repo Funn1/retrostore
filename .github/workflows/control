@@ -1,0 +1,7 @@
+Package: com.retro.store
+Name: RetroStore
+Version: 1.0
+Architecture: iphoneos-arm
+Description: App Store для iOS 6
+Author: RetroStore Team
+Depends: mobilesubstrate

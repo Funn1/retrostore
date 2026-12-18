@@ -1,0 +1,41 @@
+name: Build RetroStore
+
+on: [push]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачать код
+        uses: actions/checkout@v4
+
+      - name: Установить зависимости
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xz-utils ldid fakeroot zip
+
+      - name: Установить Theos и тулчейн
+        run: |
+          git clone --recursive https://github.com/theos/theos.git ~/theos
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+          curl -LO https://github.com/sbingner/llvm-project/releases/download/v10.0.0-1/linux-ios-arm64e-clang-toolchain.tar.lzma
+          mkdir -p ~/toolchain
+          tar -xf linux-ios-arm64e-clang-toolchain.tar.lzma -C ~/toolchain
+          echo "THEOS_TOOLCHAIN_BASE=$HOME/toolchain" >> $GITHUB_ENV
+          git clone https://github.com/theos/sdks.git ~/theos/sdks
+
+      - name: Сборка
+        run: make package FINALPACKAGE=1
+
+      - name: Упаковать в IPA
+        run: |
+          mkdir -p extract Payload
+          dpkg -x packages/*.deb extract
+          cp -r extract/Applications/RetroStore.app Payload/
+          zip -qr RetroStore.ipa Payload
+
+      - name: Выложить IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: RetroStore-ipa
+          path: RetroStore.ipa

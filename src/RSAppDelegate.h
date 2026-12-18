@@ -1,0 +1,8 @@
+#import <UIKit/UIKit.h>
+
+@interface RSAppDelegate : UIResponder <UIApplicationDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@property (nonatomic, strong) UINavigationController *homeNav;
+@property (nonatomic, strong) UINavigationController *catNav;
+@property (nonatomic, strong) UITabBarController *tabBar;
+@end
