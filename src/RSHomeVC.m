@@ -14,6 +14,7 @@
     NSArray *_featured;
     NSArray *_list;
     UILabel *_empty;
+    UIView *_searchHeader;
     UISearchBar *_search;
     NSMutableArray *_filtered;
     BOOL _searching;
@@ -30,14 +31,12 @@
     self.navigationItem.rightBarButtonItem = dots;
     [dots release];
 
-    _search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 130, 44)];
-    _search.placeholder = @"Поиск";
-    _search.delegate = self;
-    _search.autocorrectionType = UITextAutocorrectionTypeNo;
-    _search.autocapitalizationType = UITextAutocapitalizationTypeNone;
-    UIBarButtonItem *searchItem = [[UIBarButtonItem alloc] initWithCustomView:_search];
-    self.navigationItem.leftBarButtonItem = searchItem;
-    [searchItem release];
+    UIBarButtonItem *searchBtn = [[UIBarButtonItem alloc] initWithTitle:@"🔍"
+                                                                  style:UIBarButtonItemStylePlain
+                                                                 target:self
+                                                                 action:@selector(openSearch)];
+    self.navigationItem.leftBarButtonItem = searchBtn;
+    [searchBtn release];
 
     _filtered = [[NSMutableArray alloc] init];
 
@@ -52,7 +51,7 @@
     [self.view addSubview:_table];
     [_table release];
 
-    // Слайдер и точки — шапка таблицы
+    // Шапка со слайдером — владеем ею сами, таблице только отдаём показывать
     _header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 210)];
     _header.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
 
@@ -73,11 +72,23 @@
     [_slider addGestureRecognizer:tap];
     [tap release];
 
-    _table.tableHeaderView = _header;
-    [_header release];
+    // Шапка поиска: строка с кнопкой «Отмена»
+    _searchHeader = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 44)];
+    _searchHeader.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
 
-    _empty = [[UILabel alloc] initWithFrame:CGRectMake(0, 240, w, 60)];
-    _empty.text = @"Загрузка каталога…";
+    _search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, w, 44)];
+    _search.placeholder = @"Поиск приложений";
+    _search.delegate = self;
+    _search.autocorrectionType = UITextAutocorrectionTypeNo;
+    _search.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    _search.showsCancelButton = YES;
+    [_searchHeader addSubview:_search];
+    [_search release];
+
+    // По умолчанию показываем слайдер (ссылку владеем сами, не отпускаем)
+    _table.tableHeaderView = _header;
+
+    _empty = [[UILabel alloc] initWithFrame:CGRectMake(0, 120, w, 60)];
     _empty.textAlignment = NSTextAlignmentCenter;
     _empty.textColor = [UIColor grayColor];
     _empty.hidden = YES;
@@ -109,6 +120,7 @@
     _list = [[store allApps] retain];
 
     if (!_searching) {
+        _empty.text = @"Загрузка каталога…";
         _empty.hidden = _list.count > 0;
     }
 
@@ -161,15 +173,9 @@
     _dots.numberOfPages = _featured.count;
     _dots.currentPage = 0;
 
-    if (_searching) {
-        // поиск активен — шапку не возвращаем, показываем результаты
-        _table.tableHeaderView = nil;
-        [self refilter];
-    } else {
-        _table.tableHeaderView = nil;
-        _table.tableHeaderView = _header;
-        [_table reloadData];
-    }
+    // Показываем актуальную шапку (объекты живы, потому что владеем ими)
+    _table.tableHeaderView = _searching ? _searchHeader : _header;
+    [_table reloadData];
 
     if (_featured.count > 1) {
         _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
@@ -213,6 +219,23 @@
 
 #pragma mark - Поиск
 
+- (void)openSearch {
+    _searching = YES;
+    _search.text = @"";
+    _table.tableHeaderView = _searchHeader;
+    [_search becomeFirstResponder];
+    [self refilter];
+}
+
+- (void)closeSearch {
+    _searching = NO;
+    _search.text = @"";
+    _table.tableHeaderView = _header;
+    _empty.hidden = _list.count > 0;
+    _empty.text = @"Загрузка каталога…";
+    [_table reloadData];
+}
+
 - (void)refilter {
     NSString *q = [_search.text lowercaseString];
 
@@ -230,36 +253,15 @@
         }
     }
 
-    if (_filtered.count == 0) {
-        _empty.text = @"Ничего не найдено";
-        _empty.hidden = NO;
-    } else {
-        _empty.hidden = YES;
+    if (_searching) {
+        if (_filtered.count == 0) {
+            _empty.text = @"Ничего не найдено";
+            _empty.hidden = NO;
+        } else {
+            _empty.hidden = YES;
+        }
     }
     [_table reloadData];
-}
-
-- (void)enterSearchMode {
-    _searching = YES;
-    _empty.text = @"Ничего не найдено";
-    _table.tableHeaderView = nil;
-    [self refilter];
-}
-
-- (void)exitSearchMode {
-    _searching = NO;
-    _empty.hidden = YES;
-    _table.tableHeaderView = _header;
-    [_table reloadData];
-}
-
-- (BOOL)searchBarShouldBeginEditing:(UISearchBar *)sb {
-    return YES;
-}
-
-- (void)searchBarTextDidBeginEditing:(UISearchBar *)sb {
-    sb.showsCancelButton = YES;
-    [self enterSearchMode];
 }
 
 - (void)searchBar:(UISearchBar *)sb textDidChange:(NSString *)searchText {
@@ -271,10 +273,8 @@
 }
 
 - (void)searchBarCancelButtonClicked:(UISearchBar *)sb {
-    sb.text = @"";
-    sb.showsCancelButton = NO;
     [sb resignFirstResponder];
-    [self exitSearchMode];
+    [self closeSearch];
 }
 
 #pragma mark - Таблица
@@ -383,7 +383,8 @@
     [_featured release];
     [_list release];
     [_filtered release];
-    [_search release];
+    [_header release];
+    [_searchHeader release];
     [super dealloc];
 }
 

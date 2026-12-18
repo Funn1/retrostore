@@ -13,7 +13,8 @@
 + (NSDictionary *)groupMap {
     return [NSDictionary dictionaryWithObjectsAndKeys:
             [NSArray arrayWithObjects:@"Аркады", @"Гонки", @"Головоломки", @"РПГ", @"Экшен", @"Стратегии", @"Симуляторы", nil], @"Игры",
-            [NSArray arrayWithObjects:@"Интернет", @"Общение", @"Видео", @"Музыка", @"Фото", @"Финансы", @"Утилиты", @"Твики", @"Обои", nil], @"Приложения",
+            [NSArray arrayWithObjects:@"Интернет", @"Общение", @"Видео", @"Музыка", @"Фото", @"Финансы", nil], @"Приложения",
+            [NSArray arrayWithObjects:@"Обои", @"Утилиты", @"Твики", nil], @"Другое",
             nil];
 }
 
@@ -30,14 +31,14 @@
     NSDictionary *map = [[self class] groupMap];
     int total = 0;
 
+    for (NSString *c in [map objectForKey:g])
+        total += (int)[[store appsForCategory:c] count];
+
     if ([g isEqualToString:@"Другое"]) {
         for (NSString *c in [store categoryNames]) {
             if (![self isKnownCategory:c])
                 total += (int)[[store appsForCategory:c] count];
         }
-    } else {
-        for (NSString *c in [map objectForKey:g])
-            total += (int)[[store appsForCategory:c] count];
     }
     return total;
 }
@@ -47,7 +48,7 @@
 - (id)init {
     self = [super init];
     if (self) {
-        // корень: список групп
+        self.title = @"Категории";
     }
     return self;
 }
@@ -97,31 +98,22 @@
     [_cats release];
 
     if (_group == nil) {
-        // Корень: только непустые группы
         NSMutableArray *groups = [NSMutableArray array];
-        NSArray *order = [NSArray arrayWithObjects:@"Игры", @"Приложения", nil];
+        NSArray *order = [NSArray arrayWithObjects:@"Игры", @"Приложения", @"Другое", nil];
         for (NSString *g in order) {
             if ([self countForGroup:g] > 0) [groups addObject:g];
         }
-        // Есть ли категории вне словаря → пункт «Другое»
-        for (NSString *c in [store categoryNames]) {
-            if (![self isKnownCategory:c] && [[store appsForCategory:c] count] > 0) {
-                [groups addObject:@"Другое"];
-                break;
-            }
-        }
         _cats = [groups retain];
     } else {
-        // Подкатегории группы: только те, где есть приложения
         NSMutableArray *cats = [NSMutableArray array];
+        for (NSString *c in [map objectForKey:_group]) {
+            if ([[store appsForCategory:c] count] > 0)
+                [cats addObject:c];
+        }
         if ([_group isEqualToString:@"Другое"]) {
+            // Незнакомые категории из json тоже показываем внутри «Другого»
             for (NSString *c in [store categoryNames]) {
                 if (![self isKnownCategory:c] && [[store appsForCategory:c] count] > 0)
-                    [cats addObject:c];
-            }
-        } else {
-            for (NSString *c in [map objectForKey:_group]) {
-                if ([[store appsForCategory:c] count] > 0)
                     [cats addObject:c];
             }
         }
@@ -136,6 +128,7 @@
 - (NSString *)emojiForCategory:(NSString *)cat {
     if ([cat isEqualToString:@"Игры"])         return @"🎮";
     if ([cat isEqualToString:@"Приложения"])   return @"📱";
+    if ([cat isEqualToString:@"Другое"])       return @"📦";
     if ([cat isEqualToString:@"Аркады"])       return @"🕹";
     if ([cat isEqualToString:@"Гонки"])        return @"🏎";
     if ([cat isEqualToString:@"Головоломки"])  return @"🧩";
@@ -149,16 +142,16 @@
     if ([cat isEqualToString:@"Музыка"])       return @"🎵";
     if ([cat isEqualToString:@"Фото"])         return @"📷";
     if ([cat isEqualToString:@"Финансы"])      return @"💰";
+    if ([cat isEqualToString:@"Обои"])         return @"🌄";
     if ([cat isEqualToString:@"Утилиты"])      return @"🔧";
     if ([cat isEqualToString:@"Твики"])        return @"⚙️";
-    if ([cat isEqualToString:@"Обои"])         return @"🌄";
-    if ([cat isEqualToString:@"Другое"])       return @"📦";
     return @"❓";
 }
 
 - (UIColor *)colorForCategory:(NSString *)cat {
     if ([cat isEqualToString:@"Игры"])         return [UIColor colorWithRed:0.91 green:0.30 blue:0.24 alpha:1.0];
     if ([cat isEqualToString:@"Приложения"])   return [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
+    if ([cat isEqualToString:@"Другое"])       return [UIColor colorWithRed:0.45 green:0.45 blue:0.50 alpha:1.0];
     if ([cat isEqualToString:@"Аркады"])       return [UIColor colorWithRed:0.95 green:0.50 blue:0.15 alpha:1.0];
     if ([cat isEqualToString:@"Гонки"])        return [UIColor colorWithRed:0.20 green:0.65 blue:0.60 alpha:1.0];
     if ([cat isEqualToString:@"Головоломки"])  return [UIColor colorWithRed:0.45 green:0.40 blue:0.80 alpha:1.0];
@@ -172,10 +165,9 @@
     if ([cat isEqualToString:@"Музыка"])       return [UIColor colorWithRed:0.60 green:0.30 blue:0.75 alpha:1.0];
     if ([cat isEqualToString:@"Фото"])         return [UIColor colorWithRed:0.35 green:0.45 blue:0.55 alpha:1.0];
     if ([cat isEqualToString:@"Финансы"])      return [UIColor colorWithRed:0.20 green:0.60 blue:0.25 alpha:1.0];
+    if ([cat isEqualToString:@"Обои"])         return [UIColor colorWithRed:0.10 green:0.62 blue:0.55 alpha:1.0];
     if ([cat isEqualToString:@"Утилиты"])      return [UIColor colorWithRed:0.95 green:0.60 blue:0.10 alpha:1.0];
     if ([cat isEqualToString:@"Твики"])        return [UIColor colorWithRed:0.55 green:0.35 blue:0.75 alpha:1.0];
-    if ([cat isEqualToString:@"Обои"])         return [UIColor colorWithRed:0.10 green:0.62 blue:0.55 alpha:1.0];
-    if ([cat isEqualToString:@"Другое"])       return [UIColor colorWithRed:0.45 green:0.45 blue:0.50 alpha:1.0];
     return [UIColor grayColor];
 }
 
@@ -246,12 +238,10 @@
     NSString *cat = [_cats objectAtIndex:ip.row];
 
     if (_group == nil) {
-        // Открыть группу → список её подкатегорий
         RSCategoriesVC *sub = [[RSCategoriesVC alloc] initWithGroup:cat];
         [self.navigationController pushViewController:sub animated:YES];
         [sub release];
     } else {
-        // Открыть подкатегорию → список приложений
         RSAppListVC *list = [[RSAppListVC alloc] initWithCategory:cat];
         [self.navigationController pushViewController:list animated:YES];
         [list release];
