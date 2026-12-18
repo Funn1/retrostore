@@ -40,7 +40,7 @@
 
     _empty = [[UILabel alloc] initWithFrame:CGRectMake(0, topOffset, w, 60)];
     _empty.text = @"Загрузка каталога…";
-    _empty.textAlignment = UITextAlignmentCenter;
+    _empty.textAlignment = NSTextAlignmentCenter;
     _empty.textColor = [UIColor grayColor];
     _empty.hidden = YES;
     [self.view addSubview:_empty];
@@ -216,6 +216,7 @@
 - (void)dealloc {
     [_timer invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [super dealloc];
 }
 
 @end
