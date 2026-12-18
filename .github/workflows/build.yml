@@ -16,20 +16,16 @@ jobs:
 
       - name: Собрать ldid
         run: |
-          git clone https://github.com/ProcursusTeam/ldid.git /tmp/ldid
+          git clone --depth 1 https://github.com/ProcursusTeam/ldid.git /tmp/ldid
           cd /tmp/ldid
           make -j$(nproc)
           sudo make install
 
       - name: Установить Theos и тулчейн
         run: |
-          git clone --recursive https://github.com/theos/theos.git ~/theos
+          git clone --recursive --depth 1 --shallow-submodules https://github.com/theos/theos.git ~/theos
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
-          curl -LO https://github.com/sbingner/llvm-project/releases/download/v10.0.0-1/linux-ios-arm64e-clang-toolchain.tar.lzma
-          mkdir -p ~/toolchain
-          tar -xf linux-ios-arm64e-clang-toolchain.tar.lzma -C ~/toolchain
-          echo "THEOS_TOOLCHAIN_BASE=$HOME/toolchain" >> $GITHUB_ENV
-          git clone https://github.com/theos/sdks.git ~/theos/sdks
+          git clone --depth 1 https://github.com/theos/sdks.git ~/theos/sdks
 
       - name: Сборка
         run: make package FINALPACKAGE=1
