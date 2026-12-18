@@ -78,14 +78,14 @@
     UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(4, 66, 144, 16)];
     name.tag = 2;
     name.font = [UIFont boldSystemFontOfSize:13];
-    name.textAlignment = UITextAlignmentCenter;
+    name.textAlignment = NSTextAlignmentCenter;
     [card addSubview:name];
 
     UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(4, 82, 144, 14)];
     meta.tag = 3;
     meta.font = [UIFont systemFontOfSize:11];
     meta.textColor = [UIColor grayColor];
-    meta.textAlignment = UITextAlignmentCenter;
+    meta.textAlignment = NSTextAlignmentCenter;
     [card addSubview:meta];
 
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeRoundedRect];

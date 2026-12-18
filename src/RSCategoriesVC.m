@@ -54,7 +54,7 @@
 
         UILabel *letter = [[UILabel alloc] initWithFrame:CGRectMake(14, 12, 24, 24)];
         letter.tag = 10;
-        letter.textAlignment = UITextAlignmentCenter;
+        letter.textAlignment = NSTextAlignmentCenter;
         letter.textColor = [UIColor whiteColor];
         letter.font = [UIFont boldSystemFontOfSize:14];
         letter.backgroundColor = [UIColor clearColor];
@@ -76,7 +76,7 @@
 }
 
 - (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [super dealloc];
 }
 
 @end
