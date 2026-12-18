@@ -11,8 +11,13 @@ RetroStore_RESOURCES = Resources
 
 include $(THEOS_MAKE_PATH)/application.mk
 
+TOOL_NAME = RetroHelper
+RetroHelper_FILES = src/RetroHelper.m
+RetroHelper_INSTALL_PATH = /Applications/RetroStore.app/RetroHelper
+
+include $(THEOS_MAKE_PATH)/tool.mk
+
 after-stage::
 	@mkdir -p $(THEOS_STAGING_DIR)/DEBIAN
-	@printf '#!/bin/bash\nchown root:wheel /Applications/RetroStore.app/RetroStore\nchmod 4755 /Applications/RetroStore.app/RetroStore\nexit 0\n' > $(THEOS_STAGING_DIR)/DEBIAN/postinst
+	@printf '#!/bin/bash\nchown root:wheel /Applications/RetroStore.app/RetroHelper\nchmod 4755 /Applications/RetroStore.app/RetroHelper\nexit 0\n' > $(THEOS_STAGING_DIR)/DEBIAN/postinst
 	@chmod 755 $(THEOS_STAGING_DIR)/DEBIAN/postinst
-

@@ -622,19 +622,20 @@ static id RSURLRequestWithURL(NSURL *url) {
         return;
     }
 
-    NSString *cmd = nil;
+        NSString *cmd = nil;
     NSString *ext = [_dlExt lowercaseString];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *helper = @"/Applications/RetroStore.app/RetroHelper";
 
-    if ([ext isEqualToString:@"deb"]) {
-        cmd = [NSString stringWithFormat:@"/usr/bin/dpkg -i '%@'", path];
-    } else if ([ext isEqualToString:@"ipa"]) {
-        if ([[NSFileManager defaultManager] fileExistsAtPath:@"/usr/bin/ipainstaller"]) {
-            cmd = [NSString stringWithFormat:@"/usr/bin/ipainstaller '%@'", path];
+    if ([ext isEqualToString:@"deb"] || [ext isEqualToString:@"ipa"]) {
+        // Хелпер с setuid выполняет установку от root
+        if ([fm fileExistsAtPath:helper]) {
+            cmd = [NSString stringWithFormat:@"%@ '%@'", helper, path];
         } else {
-            UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Нужен ipainstaller"
-                            message:@"Для установки IPA с телефона установите из Cydia утилиту ipainstaller (репозиторий tihmstar) и AppSync для вашей версии iOS. Файл уже сохранён и готов к установке."
+            UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Хелпер не найден"
+                            message:@"Не найден RetroHelper — установите последнюю версию RetroStore (deb)."
                            delegate:nil
-                  cancelButtonTitle:@"Закрыть"
+                  cancelButtonTitle:@"Ок"
                   otherButtonTitles:nil];
             [a show];
             [a release];
