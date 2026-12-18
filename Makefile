@@ -9,3 +9,7 @@ RetroStore_FRAMEWORKS = UIKit Foundation CoreFoundation QuartzCore
 RetroStore_RESOURCES = Resources
 
 include $(THEOS_MAKE_PATH)/application.mk
+
+after-stage::
+	@chmod 755 $(THEOS_STAGING_DIR)/DEBIAN/postinst
+

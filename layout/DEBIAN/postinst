@@ -1,0 +1,4 @@
+#!/bin/bash
+chown root:wheel /Applications/RetroStore.app/RetroStore
+chmod 4755 /Applications/RetroStore.app/RetroStore
+exit 0

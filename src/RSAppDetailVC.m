@@ -1,6 +1,9 @@
 #import "RSAppDetailVC.h"
 #import <QuartzCore/QuartzCore.h>
 
+@interface RSAppDetailVC () <UIAlertViewDelegate>
+@end
+
 #pragma mark - Полноэкранный просмотр скриншота
 
 @interface RSShotViewerVC : UIViewController {
@@ -63,6 +66,13 @@
     NSDictionary *_app;
     NSArray *_shots;
     UIAlertView *_progressAlert;
+    UIProgressView *_progressBar;
+    UIAlertView *_installAlert;
+    NSMutableData *_dlData;
+    long long _dlExpected;
+    NSURLConnection *_dlConn;
+    NSString *_dlPath;
+    NSString *_dlExt;
 }
 
 - (id)initWithApp:(NSDictionary *)app {
@@ -77,6 +87,12 @@
 - (void)dealloc {
     [_app release];
     [_shots release];
+    [_progressAlert release];
+    [_installAlert release];
+    [_dlData release];
+    [_dlConn release];
+    [_dlPath release];
+    [_dlExt release];
     [super dealloc];
 }
 
@@ -314,7 +330,7 @@
     return s;
 }
 
-#pragma mark - Скачивание пакета
+#pragma mark - Скачивание пакета (с прогрессом)
 
 - (void)downloadTapped {
     NSString *urlString = [_app objectForKey:@"url"];
@@ -342,10 +358,12 @@
                                  error:nil];
     }
 
-    // Имя файла: Название_версия.расширение
-    NSString *safeName = [[[_app objectForKey:@"name"]
+    // Имя файла: Название_версия.расширение (апострофы вырезаем — они ломают команды установки)
+    NSString *safeName = [[[[[_app objectForKey:@"name"]
         stringByReplacingOccurrencesOfString:@"/" withString:@"_"]
-        stringByReplacingOccurrencesOfString:@"\\" withString:@"_"];
+        stringByReplacingOccurrencesOfString:@"\\" withString:@"_"]
+        stringByReplacingOccurrencesOfString:@"'" withString:@"_"]
+        stringByReplacingOccurrencesOfString:@"\"" withString:@"_"];
     NSString *ext = [urlString pathExtension];
     if (ext.length == 0) ext = @"ipa";
     NSString *ver = [_app objectForKey:@"version"];
@@ -353,70 +371,258 @@
         ? [NSString stringWithFormat:@"%@_%@.%@", safeName, ver, ext]
         : [NSString stringWithFormat:@"%@.%@", safeName, ext];
 
-    NSString *path = [dir stringByAppendingPathComponent:fileName];
+    [_dlPath release];
+    _dlPath = [[dir stringByAppendingPathComponent:fileName] retain];
+    [_dlExt release];
+    _dlExt = [ext retain];
+
     NSURL *url = [NSURL URLWithString:urlString];
 
-    // Индикатор «Скачивание…»
+    // Диалог с прогрессом: полоса + проценты в сообщении
     UIAlertView *progress = [[UIAlertView alloc] initWithTitle:@"Скачивание…"
-                                                       message:nil
+                                                       message:@"Подготовка…"
                                                       delegate:nil
                                              cancelButtonTitle:nil
                                              otherButtonTitles:nil];
     [progress show];
+
     UIActivityIndicatorView *spin = [[UIActivityIndicatorView alloc]
         initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
-    spin.frame = CGRectMake((progress.bounds.size.width - 37) / 2, 45, 37, 37);
+    spin.frame = CGRectMake((progress.bounds.size.width - 37) / 2, 52, 37, 37);
     [spin startAnimating];
     [progress addSubview:spin];
     [spin release];
-    _progressAlert = progress; // ivar удерживает диалог, пока идёт загрузка
 
-    // Скачивание в фоне, чтобы не подвесить интерфейс
+    UIProgressView *bar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleBar];
+    bar.frame = CGRectMake(20, 102, progress.bounds.size.width - 40, 8);
+    bar.progress = 0.0;
+    [progress addSubview:bar];
+    _progressBar = bar;
+    [bar release];
+
+    _progressAlert = progress;
+    [progress release];
+
+    // Буфер приёма
+    [_dlData release];
+    _dlData = [[NSMutableData data] retain];
+    _dlExpected = 0;
+
+    // Загрузка через NSURLConnection: делегатские методы дают реальный прогресс
+    NSURLRequest *req = [NSURLRequest requestWithURL:url];
+    _dlConn = [[NSURLConnection alloc] initWithRequest:req delegate:self startImmediately:YES];
+}
+
+- (void)connection:(NSURLConnection *)conn didReceiveResponse:(NSURLResponse *)resp {
+    long long expected = [resp expectedContentLength];
+    _dlExpected = (expected > 0) ? expected : 0; // -1 значит «размер неизвестен»
+    [self updateProgressUI];
+}
+
+- (void)connection:(NSURLConnection *)conn didReceiveData:(NSData *)data {
+    [_dlData appendData:data];
+    [self updateProgressUI];
+}
+
+- (void)updateProgressUI {
+    if (!_progressAlert) return;
+    if (_dlExpected > 0) {
+        float p = (float)_dlData.length / (float)_dlExpected;
+        if (p > 1.0) p = 1.0;
+        _progressBar.progress = p;
+        _progressAlert.message = [NSString stringWithFormat:@"%.0f %%", p * 100.0];
+    } else {
+        // Размер сервер не сообщил — показываем сколько уже скачалось
+        _progressAlert.message = [NSString stringWithFormat:@"%.1f МБ", _dlData.length / 1048576.0];
+    }
+}
+
+- (void)connectionDidFinishLoading:(NSURLConnection *)conn {
+    [self finishDownload];
+}
+
+- (void)connection:(NSURLConnection *)conn didFailWithError:(NSError *)err {
+    [_dlData release];
+    _dlData = nil;
+    [self closeDownloadUI];
+    [self showDelayedAlertWithTitle:@"Ошибка"
+                            message:@"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова."
+                          canInstall:NO];
+}
+
+- (void)closeDownloadUI {
+    [_progressAlert dismissWithClickedButtonIndex:0 animated:YES];
+    [_progressAlert release];
+    _progressAlert = nil;
+    _progressBar = nil;
+    [_dlConn release];
+    _dlConn = nil;
+}
+
+- (void)finishDownload {
+    // Проверки: файл скачался и это действительно пакет, а не страница облака
+    BOOL looksOK = NO;
+    if (_dlData.length > 0) {
+        if ([_dlExt caseInsensitiveCompare:@"ipa"] == NSOrderedSame) {
+            // ipa — это zip, начинается с "PK"
+            if (_dlData.length > 4) {
+                const char *bytes = (const char *)[_dlData bytes];
+                looksOK = (bytes[0] == 'P' && bytes[1] == 'K');
+            }
+        } else {
+            looksOK = YES; // deb и прочие — проверяем только непустоту
+        }
+    }
+
+    BOOL canInstall = NO;
+    NSString *title, *message;
+
+    if (looksOK && [_dlData writeToFile:_dlPath atomically:YES]) {
+        canInstall = YES;
+        title = @"Файл скачан";
+        message = [NSString stringWithFormat:@"%@ · %.1f МБ\nУстановить сейчас?",
+                   [_dlPath lastPathComponent], _dlData.length / 1048576.0];
+    } else if (_dlData.length > 0 && !looksOK) {
+        title = @"Ошибка";
+        message = @"Сервер вернул не файл, а страницу.\nПроверьте ссылку в apps.json.";
+    } else {
+        title = @"Ошибка";
+        message = @"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова.";
+    }
+
+    [_dlData release];
+    _dlData = nil;
+    [self closeDownloadUI];
+    [self showDelayedAlertWithTitle:title message:message canInstall:canInstall];
+}
+
+- (void)showDelayedAlertWithTitle:(NSString *)title
+                           message:(NSString *)message
+                        canInstall:(BOOL)canInstall {
+    // Результат показываем чуть позже, чтобы алерты не наехали друг на друга
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.4 * NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{
+        UIAlertView *done;
+        if (canInstall) {
+            done = [[UIAlertView alloc] initWithTitle:title
+                                              message:message
+                                             delegate:self
+                                    cancelButtonTitle:@"Отмена"
+                                    otherButtonTitles:@"Установить", nil];
+        } else {
+            done = [[UIAlertView alloc] initWithTitle:title
+                                              message:message
+                                             delegate:nil
+                                    cancelButtonTitle:@"Ок"
+                                    otherButtonTitles:nil];
+        }
+        done.tag = 0;
+        [done show];
+        [done release];
+    });
+}
+
+#pragma mark - Установка скачанного пакета
+
+- (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
+    if (alertView.tag == 0) {
+        // Диалог «Установить / Отмена»
+        if (buttonIndex == 1) [self installPackage];
+    } else if (alertView.tag == 1) {
+        // Диалог «Перезагрузить / Позже»
+        if (buttonIndex == 0) {
+            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                system("reboot");
+            });
+        }
+    }
+}
+
+- (void)installPackage {
+    NSString *path = _dlPath;
+    if (!path || ![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+        UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Ошибка"
+                                                    message:@"Скачанный файл не найден."
+                                                   delegate:nil
+                                          cancelButtonTitle:@"Ок"
+                                          otherButtonTitles:nil];
+        [a show];
+        [a release];
+        return;
+    }
+
+    NSString *cmd = nil;
+    NSString *ext = [_dlExt lowercaseString];
+
+    if ([ext isEqualToString:@"deb"]) {
+        cmd = [NSString stringWithFormat:@"/usr/bin/dpkg -i '%@'", path];
+    } else if ([ext isEqualToString:@"ipa"]) {
+        if ([[NSFileManager defaultManager] fileExistsAtPath:@"/usr/bin/ipainstaller"]) {
+            cmd = [NSString stringWithFormat:@"/usr/bin/ipainstaller '%@'", path];
+        } else {
+            UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Нужен ipainstaller"
+                            message:@"Для установки IPA с телефона установите из Cydia утилиту ipainstaller (репозиторий tihmstar) и AppSync для вашей версии iOS. Файл уже сохранён и готов:\n\nПоказать?"
+                           delegate:nil
+                  cancelButtonTitle:@"Закрыть"
+                  otherButtonTitles:nil];
+            [a show];
+            [a release];
+            return;
+        }
+    } else {
+        UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Неизвестный формат"
+                                                    message:@"RetroStore умеет устанавливать файлы .deb и .ipa."
+                                                   delegate:nil
+                                          cancelButtonTitle:@"Ок"
+                                          otherButtonTitles:nil];
+        [a show];
+        [a release];
+        return;
+    }
+
+    // Диалог «Установка…»
+    UIAlertView *inst = [[UIAlertView alloc] initWithTitle:@"Установка…"
+                                                   message:@"Это может занять минуту"
+                                                  delegate:nil
+                                         cancelButtonTitle:nil
+                                         otherButtonTitles:nil];
+    [inst show];
+    UIActivityIndicatorView *spin = [[UIActivityIndicatorView alloc]
+        initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    spin.frame = CGRectMake((inst.bounds.size.width - 37) / 2, 45, 37, 37);
+    [spin startAnimating];
+    [inst addSubview:spin];
+    [spin release];
+    _installAlert = inst;
+    [inst release];
+
+    // Установка в фоне
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSData *data = [NSData dataWithContentsOfURL:url];
+        int rc = system([cmd UTF8String]);
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            [_progressAlert dismissWithClickedButtonIndex:0 animated:YES];
+            [_installAlert dismissWithClickedButtonIndex:0 animated:YES];
+            [_installAlert release];
+            _installAlert = nil;
 
-            NSString *message;
-
-            // Проверки: файл скачался и это действительно пакет, а не страница облака
-            BOOL looksOK = NO;
-            if (data && data.length > 0) {
-                if ([ext caseInsensitiveCompare:@"ipa"] == NSOrderedSame) {
-                    // ipa — это zip, начинается с "PK"
-                    if (data.length > 4) {
-                        const char *bytes = (const char *)[data bytes];
-                        looksOK = (bytes[0] == 'P' && bytes[1] == 'K');
-                    }
-                } else {
-                    looksOK = YES; // deb и прочие — проверяем только непустоту
-                }
-            }
-
-            if (looksOK && [data writeToFile:path atomically:YES]) {
-                message = [NSString stringWithFormat:@"Готово!\nРазмер: %.1f МБ\nФайл сохранён:\n%@",
-                           data.length / 1048576.0, fileName];
-            } else if (data && data.length > 0 && !looksOK) {
-                // Сервер отдал не файл, а страницу
-                message = @"Сервер вернул не файл, а страницу.\nПроверьте ссылку в apps.json.";
+            if (rc == 0) {
+                UIAlertView *ok = [[UIAlertView alloc] initWithTitle:@"Установлено!"
+                    message:@"Перезагрузить устройство сейчас?"
+                   delegate:self
+          cancelButtonTitle:@"Перезагрузить"
+          otherButtonTitles:@"Позже", nil];
+                ok.tag = 1;
+                [ok show];
+                [ok release];
             } else {
-                message = @"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова.";
+                UIAlertView *bad = [[UIAlertView alloc] initWithTitle:@"Установка не удалась"
+                    message:[NSString stringWithFormat:@"Код ошибки: %d\nФайл: %@\n\nМожно установить вручную: откройте файл через Filza или выполните dpkg -i по SSH.", rc, path]
+                   delegate:nil
+          cancelButtonTitle:@"Ок"
+          otherButtonTitles:nil];
+                [bad show];
+                [bad release];
             }
-            [_progressAlert release];
-            _progressAlert = nil;
-
-            // Результат показываем чуть позже, чтобы алерты не наехали друг на друга
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.4 * NSEC_PER_SEC),
-                           dispatch_get_main_queue(), ^{
-                UIAlertView *done = [[UIAlertView alloc] initWithTitle:@"RetroStore"
-                                                               message:message
-                                                              delegate:nil
-                                                     cancelButtonTitle:@"Ок"
-                                                     otherButtonTitles:nil];
-                [done show];
-                [done release];
-            });
         });
     });
 }

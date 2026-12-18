@@ -382,7 +382,7 @@
 
 - (void)showAbout {
     UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"RetroStore"
-                                                    message:@"Автор: Funn1_4pda\nMail: funn68@gmail.com\nGitHub: retrostore"
+                                                    message:@"Автор: Funn1_4pda\nMail: funn68@gmail.com\nGitHub: retrostore\nСборка: 3"
                                                    delegate:nil
                                           cancelButtonTitle:@"Закрыть"
                                           otherButtonTitles:nil];
