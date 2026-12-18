@@ -78,31 +78,54 @@
     card.tag = 100 + col;
     card.backgroundColor = [UIColor whiteColor];
     card.layer.cornerRadius = 10.0;
+    card.clipsToBounds = YES;
     [cell.contentView addSubview:card];
     [card release];
 
-    UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(44, 8, 56, 56)];
+    // Картинка во всю карточку
+    UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 145, 100)];
     icon.tag = 1;
-    icon.layer.cornerRadius = 12.0;
+    icon.contentMode = UIViewContentModeScaleAspectFill;
     icon.clipsToBounds = YES;
+    icon.backgroundColor = [UIColor colorWithWhite:0.88 alpha:1.0];
     [card addSubview:icon];
     [icon release];
 
-    UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(4, 66, 137, 16)];
+    // Заглушка с первой буквой, пока иконка не загрузилась
+    UILabel *letter = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 145, 68)];
+    letter.tag = 4;
+    letter.font = [UIFont boldSystemFontOfSize:34];
+    letter.textColor = [UIColor colorWithWhite:0.55 alpha:1.0];
+    letter.textAlignment = NSTextAlignmentCenter;
+    letter.backgroundColor = [UIColor clearColor];
+    [card addSubview:letter];
+    [letter release];
+
+    // Полоска поверх картинки: имя + категория
+    UIView *strip = [[UIView alloc] initWithFrame:CGRectMake(0, 68, 145, 32)];
+    strip.tag = 5;
+    strip.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+    [card addSubview:strip];
+    [strip release];
+
+    UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(3, 2, 139, 15)];
     name.tag = 2;
-    name.font = [UIFont boldSystemFontOfSize:13];
+    name.font = [UIFont boldSystemFontOfSize:12];
+    name.textColor = [UIColor whiteColor];
     name.textAlignment = NSTextAlignmentCenter;
     name.backgroundColor = [UIColor clearColor];
-    [card addSubview:name];
+    name.lineBreakMode = NSLineBreakByTruncatingTail;
+    [strip addSubview:name];
     [name release];
 
-    UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(4, 82, 137, 14)];
+    UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(3, 16, 139, 13)];
     meta.tag = 3;
-    meta.font = [UIFont systemFontOfSize:11];
-    meta.textColor = [UIColor grayColor];
+    meta.font = [UIFont systemFontOfSize:10];
+    meta.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
     meta.textAlignment = NSTextAlignmentCenter;
     meta.backgroundColor = [UIColor clearColor];
-    [card addSubview:meta];
+    meta.lineBreakMode = NSLineBreakByTruncatingTail;
+    [strip addSubview:meta];
     [meta release];
 
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeRoundedRect];
@@ -114,18 +137,41 @@
 
 - (void)fillCard:(UIView *)card col:(int)col withApp:(NSDictionary *)app index:(int)index {
     UIImageView *icon = (UIImageView *)[card viewWithTag:1];
+    UILabel *letter = (UILabel *)[card viewWithTag:4];
     UILabel *name = (UILabel *)[card viewWithTag:2];
     UILabel *meta = (UILabel *)[card viewWithTag:3];
 
+    // Полоска и подписи
     name.text = [app objectForKey:@"name"];
-    meta.text = [app objectForKey:@"category"];
+    meta.text = [NSString stringWithFormat:@"%@ · %@",
+                 [app objectForKey:@"category"], [app objectForKey:@"size"]];
+
+    // Заглушка с первой буквой названия
+    NSString *n = [app objectForKey:@"name"];
+    if (n.length > 0) {
+        letter.text = [[n substringToIndex:1] uppercaseString];
+    } else {
+        letter.text = @"?";
+    }
+    letter.hidden = NO;
     icon.image = nil;
+    icon.tag = 5000 + index; // метка «для какого приложения эта иконка»
 
     NSString *iconURL = [app objectForKey:@"icon"];
     if (iconURL && iconURL.length > 5) {
+        UIImageView *capturedIcon = icon;
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:iconURL]]];
-            if (img) dispatch_async(dispatch_get_main_queue(), ^{ icon.image = img; });
+            if (img) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    // Ставим картинку только если карточка всё ещё показывает это приложение
+                    if ((int)capturedIcon.tag - 5000 == index) {
+                        capturedIcon.image = img;
+                        UILabel *l = (UILabel *)[card viewWithTag:4];
+                        if (l) l.hidden = YES;
+                    }
+                });
+            }
         });
     }
 

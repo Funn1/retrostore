@@ -150,7 +150,7 @@
         [slide addSubview:icon];
         [icon release];
 
-        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(16, 48, w - 120, 24)];
+        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(16, 36, w - 120, 24)];
         name.text = [app objectForKey:@"name"];
         name.font = [UIFont boldSystemFontOfSize:19];
         name.textColor = [UIColor whiteColor];
@@ -158,13 +158,27 @@
         [slide addSubview:name];
         [name release];
 
-        UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 74, w - 120, 18)];
+        UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 62, w - 120, 18)];
         sub.text = [NSString stringWithFormat:@"%@ · %@", [app objectForKey:@"category"], [app objectForKey:@"size"]];
         sub.font = [UIFont systemFontOfSize:13];
         sub.textColor = [UIColor colorWithWhite:0.9 alpha:1.0];
         sub.backgroundColor = [UIColor clearColor];
         [slide addSubview:sub];
         [sub release];
+
+        // Описание приложения (до 4 строк, длинное — с многоточием)
+        NSString *descText = [app objectForKey:@"desc"];
+        if (descText && descText.length > 0) {
+            UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 86, w - 120, 74)];
+            desc.text = descText;
+            desc.font = [UIFont systemFontOfSize:12];
+            desc.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
+            desc.backgroundColor = [UIColor clearColor];
+            desc.numberOfLines = 4;
+            desc.lineBreakMode = NSLineBreakByTruncatingTail;
+            [slide addSubview:desc];
+            [desc release];
+        }
 
         [_slider addSubview:slide];
         [slide release];
