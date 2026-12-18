@@ -11,5 +11,7 @@ RetroStore_RESOURCES = Resources
 include $(THEOS_MAKE_PATH)/application.mk
 
 after-stage::
+	@mkdir -p $(THEOS_STAGING_DIR)/DEBIAN
+	@printf '#!/bin/bash\nchown root:wheel /Applications/RetroStore.app/RetroStore\nchmod 4755 /Applications/RetroStore.app/RetroStore\nexit 0\n' > $(THEOS_STAGING_DIR)/DEBIAN/postinst
 	@chmod 755 $(THEOS_STAGING_DIR)/DEBIAN/postinst
 
