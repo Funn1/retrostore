@@ -52,7 +52,7 @@
 }
 
 - (void)close {
-    [self dismissModalViewControllerAnimated:YES];
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 @end
@@ -183,9 +183,9 @@
             shot.clipsToBounds = YES;
             shot.backgroundColor = [UIColor colorWithWhite:0.92 alpha:1.0];
             shot.contentMode = UIViewContentModeScaleAspectFill;
+            shot.userInteractionEnabled = YES;
 
             UITapGestureRecognizer *t = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(shotTapped:)];
-            t.tag = i;
             [shot addGestureRecognizer:t];
             [t release];
 
@@ -225,8 +225,6 @@
 
 - (void)loadImage:(NSString *)urlString intoTag:(int)tag {
     if (!urlString || urlString.length < 5) return;
-    UIImageView *shot = (UIImageView *)[self.view viewWithTag:500 + tag];
-    if (!shot) return;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:urlString]]];
         if (img) {
@@ -239,12 +237,12 @@
 }
 
 - (void)shotTapped:(UITapGestureRecognizer *)t {
-    UIImageView *shot = (UIImageView *)[t.view viewWithTag:500 + t.tag];
+    UIImageView *shot = (UIImageView *)t.view;
     if (!shot || !shot.image) return;
     RSShotViewerVC *viewer = [[RSShotViewerVC alloc] initWithImage:shot.image];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:viewer];
     nav.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
-    [self presentModalViewController:nav animated:YES];
+    [self presentViewController:nav animated:YES completion:nil];
     [nav release];
     [viewer release];
 }
