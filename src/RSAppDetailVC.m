@@ -1,119 +1,133 @@
 #import "RSAppDetailVC.h"
+#import <QuartzCore/QuartzCore.h>
 
 @implementation RSAppDetailVC {
     NSDictionary *_app;
-    UIScrollView *_scroll;
-    UIButton *_installBtn;
 }
 
 - (id)initWithApp:(NSDictionary *)app {
-    self = [super init];
+    self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _app = app;
-        self.title = [app objectForKey:@"name"];
+        _app = [app retain];
+        self.title = [_app objectForKey:@"name"];
     }
     return self;
 }
 
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.view.backgroundColor = [UIColor whiteColor];
-    CGFloat w = self.view.bounds.size.width;
-
-    _scroll = [[UIScrollView alloc] initWithFrame:self.view.bounds];
-    _scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _scroll.contentSize = CGSizeMake(w, 560);
-    [self.view addSubview:_scroll];
-
-    UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(16, 16, 64, 64)];
-    icon.layer.cornerRadius = 13.0;
-    icon.clipsToBounds = YES;
-    NSString *iconURL = [_app objectForKey:@"icon"];
-    if (iconURL && iconURL.length > 5) {
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:iconURL]]];
-            if (img) dispatch_async(dispatch_get_main_queue(), ^{ icon.image = img; });
-        });
-    }
-    [_scroll addSubview:icon];
-
-    UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(92, 18, w - 108, 22)];
-    name.text = [_app objectForKey:@"name"];
-    name.font = [UIFont boldSystemFontOfSize:19];
-    [_scroll addSubview:name];
-
-    UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(92, 42, w - 108, 16)];
-    cat.text = [NSString stringWithFormat:@"%@ · %@", [_app objectForKey:@"category"], [_app objectForKey:@"version"]];
-    cat.font = [UIFont systemFontOfSize:13];
-    cat.textColor = [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
-    [_scroll addSubview:cat];
-
-    UILabel *size = [[UILabel alloc] initWithFrame:CGRectMake(92, 60, w - 108, 16)];
-    size.text = [_app objectForKey:@"size"];
-    size.font = [UIFont systemFontOfSize:12];
-    size.textColor = [UIColor grayColor];
-    [_scroll addSubview:size];
-
-    _installBtn = [UIButton buttonWithType:UIButtonTypeRoundedRect];
-    _installBtn.frame = CGRectMake(16, 100, 130, 34);
-    _installBtn.titleLabel.font = [UIFont boldSystemFontOfSize:15];
-    [_installBtn setTitle:@"УСТАНОВИТЬ" forState:UIControlStateNormal];
-    [_installBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    _installBtn.backgroundColor = [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
-    _installBtn.layer.cornerRadius = 8.0;
-    [_installBtn addTarget:self action:@selector(installTapped) forControlEvents:UIControlEventTouchUpInside];
-    [_scroll addSubview:_installBtn];
-
-    UILabel *descTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, 152, w - 32, 20)];
-    descTitle.text = @"Описание";
-    descTitle.font = [UIFont boldSystemFontOfSize:16];
-    [_scroll addSubview:descTitle];
-
-    UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 176, w - 32, 120)];
-    desc.text = [_app objectForKey:@"desc"];
-    if (!desc.text || desc.text.length == 0) desc.text = @"Описание появится позже.";
-    desc.font = [UIFont systemFontOfSize:14];
-    desc.numberOfLines = 0;
-    desc.lineBreakMode = NSLineBreakByWordWrapping;
-    desc.textColor = [UIColor colorWithWhite:0.25 alpha:1.0];
-    [_scroll addSubview:desc];
-
-    UILabel *shotTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, 306, w - 32, 20)];
-    shotTitle.text = @"Скриншоты";
-    shotTitle.font = [UIFont boldSystemFontOfSize:16];
-    [_scroll addSubview:shotTitle];
-
-    UIScrollView *shots = [[UIScrollView alloc] initWithFrame:CGRectMake(16, 330, w - 32, 220)];
-    [_scroll addSubview:shots];
-
-    NSArray *shotURLs = [_app objectForKey:@"screenshots"];
-    CGFloat x = 0;
-    for (NSString *sURL in shotURLs) {
-        UIImageView *sv = [[UIImageView alloc] initWithFrame:CGRectMake(x + 6, 0, 150, 212)];
-        sv.layer.cornerRadius = 6.0;
-        sv.clipsToBounds = YES;
-        sv.backgroundColor = [UIColor colorWithWhite:0.9 alpha:1.0];
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:sURL]]];
-            if (img) dispatch_async(dispatch_get_main_queue(), ^{ sv.image = img; });
-        });
-        [shots addSubview:sv];
-        x += 162;
-    }
-    shots.contentSize = CGSizeMake(x + 10, 220);
+- (void)dealloc {
+    [_app release];
+    [super dealloc];
 }
 
-- (void)installTapped {
-    NSString *manifest = [_app objectForKey:@"manifest"];
-    if (manifest && manifest.length > 5) {
-        NSString *url = [NSString stringWithFormat:@"itms-services://?action=download-manifest&url=%@", manifest];
-        [[UIApplication sharedApplication] openURL:[NSURL URLWithString:url]];
-    } else {
-        UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"RetroStore"
-                                                        message:@"Установка недоступна: файл пакета ещё не добавлен."
-                                                       delegate:nil cancelButtonTitle:@"OK" otherButtonTitles:nil];
-        [alert show];
+- (void)loadView {
+    UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    scroll.alwaysBounceVertical = YES;
+    self.view = scroll;
+    [scroll release];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    CGFloat w = 320;
+    CGFloat y = 0;
+
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 210)];
+    [self.view addSubview:header];
+    [header release];
+
+    CAGradientLayer *grad = [CAGradientLayer layer];
+    grad.frame = CGRectMake(0, 0, w, 210);
+    grad.colors = [NSArray arrayWithObjects:
+                   (id)[UIColor colorWithRed:0.13 green:0.42 blue:0.83 alpha:1.0].CGColor,
+                   (id)[UIColor colorWithRed:0.05 green:0.22 blue:0.55 alpha:1.0].CGColor, nil];
+    [self.view.layer insertSublayer:grad atIndex:0];
+
+    UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(20, 32, 80, 80)];
+    icon.layer.cornerRadius = 16.0;
+    icon.clipsToBounds = YES;
+    icon.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.25];
+    NSString *iconUrl = [_app objectForKey:@"icon"];
+    if (iconUrl && iconUrl.length > 5) {
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:iconUrl]]];
+            if (img) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    icon.image = img;
+                });
+            }
+        });
     }
+    [self.view addSubview:icon];
+    [icon release];
+
+    UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(114, 36, w - 134, 24)];
+    name.text = [_app objectForKey:@"name"];
+    name.font = [UIFont boldSystemFontOfSize:19];
+    name.textColor = [UIColor whiteColor];
+    name.backgroundColor = [UIColor clearColor];
+    [self.view addSubview:name];
+    [name release];
+
+    UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(114, 62, w - 134, 18)];
+    meta.text = [NSString stringWithFormat:@"%@ · %@", [_app objectForKey:@"version"], [_app objectForKey:@"size"]];
+    meta.font = [UIFont systemFontOfSize:13];
+    meta.textColor = [UIColor colorWithWhite:0.9 alpha:1.0];
+    meta.backgroundColor = [UIColor clearColor];
+    [self.view addSubview:meta];
+    [meta release];
+
+    UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(114, 82, w - 134, 18)];
+    cat.text = [_app objectForKey:@"category"];
+    cat.font = [UIFont systemFontOfSize:13];
+    cat.textColor = [UIColor colorWithWhite:0.75 alpha:1.0];
+    cat.backgroundColor = [UIColor clearColor];
+    [self.view addSubview:cat];
+    [cat release];
+
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeRoundedRect];
+    btn.frame = CGRectMake(114, 118, 160, 42);
+    btn.titleLabel.font = [UIFont boldSystemFontOfSize:16];
+    [btn setTitle:@"СКАЧАТЬ" forState:UIControlStateNormal];
+    [btn addTarget:self action:@selector(downloadTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:btn];
+
+    UILabel *descTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, 226, w - 32, 22)];
+    descTitle.text = @"Описание";
+    descTitle.font = [UIFont boldSystemFontOfSize:16];
+    descTitle.textColor = [UIColor colorWithWhite:0.3 alpha:1.0];
+    [self.view addSubview:descTitle];
+    [descTitle release];
+
+    UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 252, w - 32, 40)];
+    desc.text = [_app objectForKey:@"desc"];
+    if (!desc.text || desc.text.length == 0) desc.text = @"Описание отсутствует.";
+    desc.font = [UIFont systemFontOfSize:14];
+    desc.textColor = [UIColor colorWithWhite:0.35 alpha:1.0];
+    desc.numberOfLines = 0;
+    desc.lineBreakMode = UILineBreakModeWordWrap;
+    CGFloat h = [desc sizeThatFits:CGSizeMake(w - 32, CGFLOAT_MAX)].height;
+    desc.frame = CGRectMake(16, 252, w - 32, h + 4);
+    [self.view addSubview:desc];
+    [desc release];
+
+    UIScrollView *scroll = (UIScrollView *)self.view;
+    scroll.contentSize = CGSizeMake(w, 252 + h + 40);
+}
+
+- (void)downloadTapped {
+    NSString *url = [_app objectForKey:@"url"];
+    if (!url || url.length < 5) {
+        UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Нет ссылки"
+                                                        message:@"Для этого приложения пока не задана ссылка на загрузку."
+                                                       delegate:nil
+                                              cancelButtonTitle:@"Ок"
+                                              otherButtonTitles:nil];
+        [alert show];
+        [alert release];
+        return;
+    }
+    [[UIApplication sharedApplication] openURL:[NSURL URLWithString:url]];
 }
 
 @end

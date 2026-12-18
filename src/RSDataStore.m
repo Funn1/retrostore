@@ -28,6 +28,11 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
     return self;
 }
 
+- (void)dealloc {
+    [_apps release];
+    [super dealloc];
+}
+
 - (void)loadFallback {
     [_apps release];
     _apps = [[NSArray arrayWithObjects:
@@ -63,10 +68,16 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
     });
 }
 
-- (NSArray *)allApps { return _apps; }
+- (NSArray *)allApps {
+    return _apps;
+}
 
 - (NSArray *)featuredApps {
     return _apps.count > 4 ? [_apps subarrayWithRange:NSMakeRange(0, 4)] : _apps;
+}
+
+- (NSArray *)categoryNames {
+    return [NSArray arrayWithObjects:@"Игры", @"Приложения", @"Утилиты", @"Твики", @"Обои", nil];
 }
 
 - (NSArray *)categories {

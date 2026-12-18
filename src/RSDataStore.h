@@ -9,4 +9,5 @@ extern NSString * const RSCatalogUpdatedNotification;
 - (NSArray *)featuredApps;
 - (NSArray *)categories;
 - (NSArray *)appsForCategory:(NSString *)category;
+- (NSArray *)categoryNames;
 @end
