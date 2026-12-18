@@ -12,7 +12,15 @@ jobs:
       - name: Установить зависимости
         run: |
           sudo apt-get update
-          sudo apt-get install -y xz-utils ldid fakeroot zip
+          sudo apt-get install -y xz-utils fakeroot zip libssl-dev
+
+      - name: Собрать ldid
+        run: |
+          git clone https://github.com/ProcursusTeam/ldid.git /tmp/ldid
+          cd /tmp/ldid
+          make -j$(nproc)
+          sudo make install
+
 
       - name: Установить Theos и тулчейн
         run: |
