@@ -23,6 +23,7 @@
     UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
     scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     scroll.alwaysBounceVertical = YES;
+	scroll.backgroundColor = [UIColor whiteColor];
     self.view = scroll;
     [scroll release];
 }
