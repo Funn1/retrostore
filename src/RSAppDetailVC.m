@@ -290,6 +290,8 @@
     [viewer release];
 }
 
+#pragma mark - Прямые ссылки
+
 // Превращает обычные ссылки на файлы в прямые (где умеем)
 - (NSString *)directURLFromString:(NSString *)s {
     if (!s) return s;
@@ -309,17 +311,8 @@
         }
     }
 
-    // Яндекс.Диск: ссылка на публичную папку/файл -> прямое скачивание
-    if ([s hasPrefix:@"https://yadi.sk/"] || [s hasPrefix:@"https://disk.yandex."]) {
-        NSString *direct = [NSString stringWithFormat:
-                            @"https://downloader.disk.yandex.ru/preview/api/disk/public.1/download?url=%@",
-                            [s stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]];
-        return direct;
-    }
-
     return s;
 }
-
 
 #pragma mark - Скачивание пакета
 
@@ -327,7 +320,6 @@
     NSString *urlString = [_app objectForKey:@"url"];
     if (!urlString || urlString.length < 5) {
         UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Нет ссылки"
-		urlString = [self directURLFromString:urlString];
                                                         message:@"Для этого приложения пока не задана ссылка на загрузку."
                                                        delegate:nil
                                               cancelButtonTitle:@"Ок"
@@ -336,6 +328,9 @@
         [alert release];
         return;
     }
+
+    // Если ссылка на страницу облака — превращаем её в прямую
+    urlString = [self directURLFromString:urlString];
 
     // Папка загрузок (создаём всю цепочку, если её нет)
     NSString *dir = @"/var/mobile/Media/Downloads/RetroStore";
@@ -404,7 +399,7 @@
                            data.length / 1048576.0, fileName];
             } else if (data && data.length > 0 && !looksOK) {
                 // Сервер отдал не файл, а страницу
-                message = @"Сервер вернул не файл, а страницу.\nВ apps.json нужна ПРЯМАЯ ссылка на пакет.";
+                message = @"Сервер вернул не файл, а страницу.\nПроверьте ссылку в apps.json.";
             } else {
                 message = @"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова.";
             }
