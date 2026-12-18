@@ -30,7 +30,6 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     CGFloat w = 320;
-    CGFloat y = 0;
 
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 210)];
     [self.view addSubview:header];
@@ -105,7 +104,7 @@
     desc.font = [UIFont systemFontOfSize:14];
     desc.textColor = [UIColor colorWithWhite:0.35 alpha:1.0];
     desc.numberOfLines = 0;
-    desc.lineBreakMode = UILineBreakModeWordWrap;
+    desc.lineBreakMode = NSLineBreakByWordWrapping;
     CGFloat h = [desc sizeThatFits:CGSizeMake(w - 32, CGFLOAT_MAX)].height;
     desc.frame = CGRectMake(16, 252, w - 32, h + 4);
     [self.view addSubview:desc];
