@@ -25,7 +25,7 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
     return img;
 }
 
-@interface RSHomeVC () <UISearchBarDelegate, UIScrollViewDelegate>
+@interface RSHomeVC () <UISearchBarDelegate, UIScrollViewDelegate, UITableViewDataSource, UITableViewDelegate>
 @end
 
 @implementation RSHomeVC {
@@ -245,13 +245,13 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
     [detail release];
 }
 
-// Загрузка с кэшем и защитой: картинку получает только та ячейка,
-// которая всё ещё ждёт именно этот URL — при прокрутке ничего не перепутается
+// Загрузка с кэшем и защитой: картинку получает только тот элемент,
+// который всё ещё ждёт именно этот URL — при прокрутке ничего не перепутается
 - (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
     view.image = nil;
     if (!urlString || urlString.length < 5) return;
 
-    NSString *key = [NSValue valueWithNonretainedObject:view];
+    NSValue *key = [NSValue valueWithNonretainedObject:view];
     [_pendingIcons setObject:urlString forKey:key];
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
