@@ -5,6 +5,67 @@
 @implementation RSCategoriesVC {
     UITableView *_table;
     NSArray *_cats;
+    NSString *_group;   // nil — корень (список групп), иначе список подкатегорий
+}
+
+#pragma mark - Словарь групп
+
++ (NSDictionary *)groupMap {
+    return [NSDictionary dictionaryWithObjectsAndKeys:
+            [NSArray arrayWithObjects:@"Аркады", @"Гонки", @"Головоломки", @"РПГ", @"Экшен", @"Стратегии", @"Симуляторы", nil], @"Игры",
+            [NSArray arrayWithObjects:@"Интернет", @"Общение", @"Видео", @"Музыка", @"Фото", @"Финансы", @"Утилиты", @"Твики", @"Обои", nil], @"Приложения",
+            nil];
+}
+
+- (BOOL)isKnownCategory:(NSString *)c {
+    NSDictionary *map = [[self class] groupMap];
+    for (NSArray *arr in [map allValues]) {
+        if ([arr containsObject:c]) return YES;
+    }
+    return NO;
+}
+
+- (int)countForGroup:(NSString *)g {
+    RSDataStore *store = [RSDataStore sharedStore];
+    NSDictionary *map = [[self class] groupMap];
+    int total = 0;
+
+    if ([g isEqualToString:@"Другое"]) {
+        for (NSString *c in [store categoryNames]) {
+            if (![self isKnownCategory:c])
+                total += (int)[[store appsForCategory:c] count];
+        }
+    } else {
+        for (NSString *c in [map objectForKey:g])
+            total += (int)[[store appsForCategory:c] count];
+    }
+    return total;
+}
+
+#pragma mark - Жизненный цикл
+
+- (id)init {
+    self = [super init];
+    if (self) {
+        // корень: список групп
+    }
+    return self;
+}
+
+- (id)initWithGroup:(NSString *)group {
+    self = [super init];
+    if (self) {
+        _group = [group retain];
+        self.title = group;
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_cats release];
+    [_group release];
+    [super dealloc];
 }
 
 - (void)viewDidLoad {
@@ -30,28 +91,95 @@
 }
 
 - (void)refresh {
+    RSDataStore *store = [RSDataStore sharedStore];
+    NSDictionary *map = [[self class] groupMap];
+
     [_cats release];
-    _cats = [[[RSDataStore sharedStore] categoryNames] retain];
+
+    if (_group == nil) {
+        // Корень: только непустые группы
+        NSMutableArray *groups = [NSMutableArray array];
+        NSArray *order = [NSArray arrayWithObjects:@"Игры", @"Приложения", nil];
+        for (NSString *g in order) {
+            if ([self countForGroup:g] > 0) [groups addObject:g];
+        }
+        // Есть ли категории вне словаря → пункт «Другое»
+        for (NSString *c in [store categoryNames]) {
+            if (![self isKnownCategory:c] && [[store appsForCategory:c] count] > 0) {
+                [groups addObject:@"Другое"];
+                break;
+            }
+        }
+        _cats = [groups retain];
+    } else {
+        // Подкатегории группы: только те, где есть приложения
+        NSMutableArray *cats = [NSMutableArray array];
+        if ([_group isEqualToString:@"Другое"]) {
+            for (NSString *c in [store categoryNames]) {
+                if (![self isKnownCategory:c] && [[store appsForCategory:c] count] > 0)
+                    [cats addObject:c];
+            }
+        } else {
+            for (NSString *c in [map objectForKey:_group]) {
+                if ([[store appsForCategory:c] count] > 0)
+                    [cats addObject:c];
+            }
+        }
+        _cats = [cats retain];
+    }
+
     [_table reloadData];
 }
 
+#pragma mark - Оформление
+
 - (NSString *)emojiForCategory:(NSString *)cat {
-    if ([cat isEqualToString:@"Игры"])        return @"🎮";
-    if ([cat isEqualToString:@"Приложения"])  return @"📱";
-    if ([cat isEqualToString:@"Утилиты"])     return @"🔧";
-    if ([cat isEqualToString:@"Твики"])       return @"⚙️";
-    if ([cat isEqualToString:@"Обои"])        return @"🌄";
+    if ([cat isEqualToString:@"Игры"])         return @"🎮";
+    if ([cat isEqualToString:@"Приложения"])   return @"📱";
+    if ([cat isEqualToString:@"Аркады"])       return @"🕹";
+    if ([cat isEqualToString:@"Гонки"])        return @"🏎";
+    if ([cat isEqualToString:@"Головоломки"])  return @"🧩";
+    if ([cat isEqualToString:@"РПГ"])          return @"🐉";
+    if ([cat isEqualToString:@"Экшен"])        return @"💥";
+    if ([cat isEqualToString:@"Стратегии"])    return @"♟";
+    if ([cat isEqualToString:@"Симуляторы"])   return @"🚀";
+    if ([cat isEqualToString:@"Интернет"])     return @"🌐";
+    if ([cat isEqualToString:@"Общение"])      return @"💬";
+    if ([cat isEqualToString:@"Видео"])        return @"🎬";
+    if ([cat isEqualToString:@"Музыка"])       return @"🎵";
+    if ([cat isEqualToString:@"Фото"])         return @"📷";
+    if ([cat isEqualToString:@"Финансы"])      return @"💰";
+    if ([cat isEqualToString:@"Утилиты"])      return @"🔧";
+    if ([cat isEqualToString:@"Твики"])        return @"⚙️";
+    if ([cat isEqualToString:@"Обои"])         return @"🌄";
+    if ([cat isEqualToString:@"Другое"])       return @"📦";
     return @"❓";
 }
 
 - (UIColor *)colorForCategory:(NSString *)cat {
-    if ([cat isEqualToString:@"Игры"])        return [UIColor colorWithRed:0.91 green:0.30 blue:0.24 alpha:1.0];
-    if ([cat isEqualToString:@"Приложения"])  return [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
-    if ([cat isEqualToString:@"Утилиты"])     return [UIColor colorWithRed:0.95 green:0.60 blue:0.10 alpha:1.0];
-    if ([cat isEqualToString:@"Твики"])       return [UIColor colorWithRed:0.55 green:0.35 blue:0.75 alpha:1.0];
-    if ([cat isEqualToString:@"Обои"])        return [UIColor colorWithRed:0.10 green:0.62 blue:0.55 alpha:1.0];
+    if ([cat isEqualToString:@"Игры"])         return [UIColor colorWithRed:0.91 green:0.30 blue:0.24 alpha:1.0];
+    if ([cat isEqualToString:@"Приложения"])   return [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
+    if ([cat isEqualToString:@"Аркады"])       return [UIColor colorWithRed:0.95 green:0.50 blue:0.15 alpha:1.0];
+    if ([cat isEqualToString:@"Гонки"])        return [UIColor colorWithRed:0.20 green:0.65 blue:0.60 alpha:1.0];
+    if ([cat isEqualToString:@"Головоломки"])  return [UIColor colorWithRed:0.45 green:0.40 blue:0.80 alpha:1.0];
+    if ([cat isEqualToString:@"РПГ"])          return [UIColor colorWithRed:0.70 green:0.25 blue:0.35 alpha:1.0];
+    if ([cat isEqualToString:@"Экшен"])        return [UIColor colorWithRed:0.85 green:0.30 blue:0.20 alpha:1.0];
+    if ([cat isEqualToString:@"Стратегии"])    return [UIColor colorWithRed:0.30 green:0.55 blue:0.30 alpha:1.0];
+    if ([cat isEqualToString:@"Симуляторы"])   return [UIColor colorWithRed:0.20 green:0.50 blue:0.75 alpha:1.0];
+    if ([cat isEqualToString:@"Интернет"])     return [UIColor colorWithRed:0.10 green:0.55 blue:0.80 alpha:1.0];
+    if ([cat isEqualToString:@"Общение"])      return [UIColor colorWithRed:0.20 green:0.70 blue:0.40 alpha:1.0];
+    if ([cat isEqualToString:@"Видео"])        return [UIColor colorWithRed:0.75 green:0.25 blue:0.40 alpha:1.0];
+    if ([cat isEqualToString:@"Музыка"])       return [UIColor colorWithRed:0.60 green:0.30 blue:0.75 alpha:1.0];
+    if ([cat isEqualToString:@"Фото"])         return [UIColor colorWithRed:0.35 green:0.45 blue:0.55 alpha:1.0];
+    if ([cat isEqualToString:@"Финансы"])      return [UIColor colorWithRed:0.20 green:0.60 blue:0.25 alpha:1.0];
+    if ([cat isEqualToString:@"Утилиты"])      return [UIColor colorWithRed:0.95 green:0.60 blue:0.10 alpha:1.0];
+    if ([cat isEqualToString:@"Твики"])        return [UIColor colorWithRed:0.55 green:0.35 blue:0.75 alpha:1.0];
+    if ([cat isEqualToString:@"Обои"])         return [UIColor colorWithRed:0.10 green:0.62 blue:0.55 alpha:1.0];
+    if ([cat isEqualToString:@"Другое"])       return [UIColor colorWithRed:0.45 green:0.45 blue:0.50 alpha:1.0];
     return [UIColor grayColor];
 }
+
+#pragma mark - Таблица
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
     return _cats.count;
@@ -103,21 +231,31 @@
     UILabel *title = (UILabel *)[cell viewWithTag:11];
     title.text = cat;
 
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"%d", (int)[[RSDataStore sharedStore] appsForCategory:cat].count];
+    int count;
+    if (_group == nil) {
+        count = [self countForGroup:cat];
+    } else {
+        count = (int)[[[RSDataStore sharedStore] appsForCategory:cat] count];
+    }
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%d", count];
     return cell;
 }
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
-    RSAppListVC *list = [[RSAppListVC alloc] initWithCategory:[_cats objectAtIndex:ip.row]];
-    [self.navigationController pushViewController:list animated:YES];
-    [list release];
-}
+    NSString *cat = [_cats objectAtIndex:ip.row];
 
-- (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
-    [_cats release];
-    [super dealloc];
+    if (_group == nil) {
+        // Открыть группу → список её подкатегорий
+        RSCategoriesVC *sub = [[RSCategoriesVC alloc] initWithGroup:cat];
+        [self.navigationController pushViewController:sub animated:YES];
+        [sub release];
+    } else {
+        // Открыть подкатегорию → список приложений
+        RSAppListVC *list = [[RSAppListVC alloc] initWithCategory:cat];
+        [self.navigationController pushViewController:list animated:YES];
+        [list release];
+    }
 }
 
 @end

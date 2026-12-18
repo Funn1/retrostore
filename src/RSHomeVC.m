@@ -2,6 +2,9 @@
 #import "RSDataStore.h"
 #import "RSAppDetailVC.h"
 
+@interface RSHomeVC () <UISearchBarDelegate>
+@end
+
 @implementation RSHomeVC {
     UIScrollView *_slider;
     UIPageControl *_dots;
@@ -11,6 +14,9 @@
     NSArray *_featured;
     NSArray *_list;
     UILabel *_empty;
+    UISearchBar *_search;
+    NSMutableArray *_filtered;
+    BOOL _searching;
 }
 
 - (void)viewDidLoad {
@@ -23,6 +29,17 @@
                                                              action:@selector(showAbout)];
     self.navigationItem.rightBarButtonItem = dots;
     [dots release];
+
+    _search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 130, 44)];
+    _search.placeholder = @"Поиск";
+    _search.delegate = self;
+    _search.autocorrectionType = UITextAutocorrectionTypeNo;
+    _search.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    UIBarButtonItem *searchItem = [[UIBarButtonItem alloc] initWithCustomView:_search];
+    self.navigationItem.leftBarButtonItem = searchItem;
+    [searchItem release];
+
+    _filtered = [[NSMutableArray alloc] init];
 
     CGFloat w = self.view.bounds.size.width;
 
@@ -91,7 +108,9 @@
     [_list release];
     _list = [[store allApps] retain];
 
-    _empty.hidden = _list.count > 0;
+    if (!_searching) {
+        _empty.hidden = _list.count > 0;
+    }
 
     CGFloat w = self.view.bounds.size.width;
     _header.frame = CGRectMake(0, 0, w, 210);
@@ -142,10 +161,15 @@
     _dots.numberOfPages = _featured.count;
     _dots.currentPage = 0;
 
-    // Пересчёт шапки таблицы
-    _table.tableHeaderView = nil;
-    _table.tableHeaderView = _header;
-    [_table reloadData];
+    if (_searching) {
+        // поиск активен — шапку не возвращаем, показываем результаты
+        _table.tableHeaderView = nil;
+        [self refilter];
+    } else {
+        _table.tableHeaderView = nil;
+        _table.tableHeaderView = _header;
+        [_table reloadData];
+    }
 
     if (_featured.count > 1) {
         _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
@@ -157,6 +181,7 @@
 }
 
 - (void)autoScroll {
+    if (_searching) return;
     if (_featured.count < 2) return;
     NSInteger next = (_dots.currentPage + 1) % (int)_featured.count;
     [_slider scrollRectToVisible:CGRectMake(self.view.bounds.size.width * next, 0, self.view.bounds.size.width, 180) animated:YES];
@@ -186,10 +211,76 @@
     });
 }
 
+#pragma mark - Поиск
+
+- (void)refilter {
+    NSString *q = [_search.text lowercaseString];
+
+    [_filtered removeAllObjects];
+    if (q.length > 0) {
+        for (NSDictionary *app in _list) {
+            NSString *name = [app objectForKey:@"name"];
+            NSString *cat = [app objectForKey:@"category"];
+            NSString *desc = [app objectForKey:@"desc"];
+            if ((name && [[name lowercaseString] rangeOfString:q].location != NSNotFound) ||
+                (cat && [[cat lowercaseString] rangeOfString:q].location != NSNotFound) ||
+                (desc && [[desc lowercaseString] rangeOfString:q].location != NSNotFound)) {
+                [_filtered addObject:app];
+            }
+        }
+    }
+
+    if (_filtered.count == 0) {
+        _empty.text = @"Ничего не найдено";
+        _empty.hidden = NO;
+    } else {
+        _empty.hidden = YES;
+    }
+    [_table reloadData];
+}
+
+- (void)enterSearchMode {
+    _searching = YES;
+    _empty.text = @"Ничего не найдено";
+    _table.tableHeaderView = nil;
+    [self refilter];
+}
+
+- (void)exitSearchMode {
+    _searching = NO;
+    _empty.hidden = YES;
+    _table.tableHeaderView = _header;
+    [_table reloadData];
+}
+
+- (BOOL)searchBarShouldBeginEditing:(UISearchBar *)sb {
+    return YES;
+}
+
+- (void)searchBarTextDidBeginEditing:(UISearchBar *)sb {
+    sb.showsCancelButton = YES;
+    [self enterSearchMode];
+}
+
+- (void)searchBar:(UISearchBar *)sb textDidChange:(NSString *)searchText {
+    [self refilter];
+}
+
+- (void)searchBarSearchButtonClicked:(UISearchBar *)sb {
+    [sb resignFirstResponder];
+}
+
+- (void)searchBarCancelButtonClicked:(UISearchBar *)sb {
+    sb.text = @"";
+    sb.showsCancelButton = NO;
+    [sb resignFirstResponder];
+    [self exitSearchMode];
+}
+
 #pragma mark - Таблица
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    return _list.count;
+    return _searching ? _filtered.count : _list.count;
 }
 
 - (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
@@ -246,7 +337,8 @@
 
     cell.backgroundColor = [UIColor clearColor];
 
-    NSDictionary *app = [_list objectAtIndex:ip.row];
+    NSArray *src = _searching ? (NSArray *)_filtered : _list;
+    NSDictionary *app = [src objectAtIndex:ip.row];
     UIImageView *icon = (UIImageView *)[cell viewWithTag:1];
     UILabel *name = (UILabel *)[cell viewWithTag:2];
     UILabel *meta = (UILabel *)[cell viewWithTag:3];
@@ -266,7 +358,9 @@
 }
 
 - (void)openDetail:(UIButton *)btn {
-    NSDictionary *app = [_list objectAtIndex:btn.tag - 500];
+    [_search resignFirstResponder];
+    NSArray *src = _searching ? (NSArray *)_filtered : _list;
+    NSDictionary *app = [src objectAtIndex:btn.tag - 500];
     RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
     [self.navigationController pushViewController:detail animated:YES];
     [detail release];
@@ -288,6 +382,8 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_featured release];
     [_list release];
+    [_filtered release];
+    [_search release];
     [super dealloc];
 }
 
