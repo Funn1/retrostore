@@ -36,9 +36,17 @@ jobs:
       - name: Установить тулчейн
         run: |
           curl -L -o toolchain.tar.lzma https://github.com/sbingner/llvm-project/releases/download/v10.0.0-1/linux-ios-arm64e-clang-toolchain.tar.lzma
-          mkdir -p ~/theos/toolchain
-          tar --lzma -xf toolchain.tar.lzma -C ~/theos/toolchain
+          rm -rf /tmp/tc && mkdir -p /tmp/tc
+          tar --lzma -xf toolchain.tar.lzma -C /tmp/tc
+          CLANG=$(find /tmp/tc -type f -name clang | head -1)
+          echo "clang найден: $CLANG"
+          ROOT=$(dirname $(dirname "$CLANG"))
+          echo "Корень тулчейна: $ROOT"
+          rm -rf ~/theos/toolchain/linux
+          mkdir -p ~/theos/toolchain/linux/iphone
+          cp -a "$ROOT"/. ~/theos/toolchain/linux/iphone/
           ls ~/theos/toolchain/linux/iphone/bin/clang
+
 
 
       - name: Сборка
