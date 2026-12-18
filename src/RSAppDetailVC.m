@@ -3,6 +3,7 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <dlfcn.h>
+#import "RSInstalled.h"
 
 @interface RSAppDetailVC () <UIAlertViewDelegate>
 @end
@@ -183,6 +184,23 @@ static id RSURLRequestWithURL(NSURL *url) {
     [btn setTitle:@"СКАЧАТЬ" forState:UIControlStateNormal];
     [btn addTarget:self action:@selector(downloadTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:btn];
+
+    // Статус установки: сравниваем установленную версию с версией из каталога
+    NSString *instVer = RSInstalledVersionForApp(_app);
+    if (instVer) {
+        BOOL actual = RSVersionsSame(instVer, [_app objectForKey:@"version"]);
+        [btn setTitle:(actual ? @"УСТАНОВЛЕНО" : @"ОБНОВИТЬ") forState:UIControlStateNormal];
+
+        UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(114, 166, w - 134, 18)];
+        st.font = [UIFont systemFontOfSize:12];
+        st.backgroundColor = [UIColor clearColor];
+        st.text = actual
+            ? [NSString stringWithFormat:@"Установлена версия %@", instVer]
+            : [NSString stringWithFormat:@"Установлена %@ · доступно обновление", instVer];
+        st.textColor = actual ? [UIColor colorWithWhite:0.8 alpha:1.0] : [UIColor yellowColor];
+        [self.view addSubview:st];
+        [st release];
+    }
 
     // Раскладка ниже хедера: скриншоты (если есть), описание, разработчик
     CGFloat y = 226;

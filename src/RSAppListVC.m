@@ -1,6 +1,7 @@
 #import "RSAppListVC.h"
 #import "RSDataStore.h"
 #import "RSAppDetailVC.h"
+#import "RSInstalled.h"
 
 #pragma mark - Кэш картинок (общий для всех списков)
 
@@ -29,7 +30,7 @@ static UIImage *RSListCachedImage(NSString *urlString) {
     NSString *_category;
     NSArray *_apps;
     UITableView *_table;
-    NSMutableDictionary *_pendingIcons; // иконка -> какой URL она ждёт
+    NSMutableDictionary *_pendingIcons;
 }
 
 - (id)initWithCategory:(NSString *)category {
@@ -67,7 +68,6 @@ static UIImage *RSListCachedImage(NSString *urlString) {
     [self.view addSubview:_table];
     [_table release];
 
-    // Если в категории пусто — подпись поверх таблицы
     if (_apps.count == 0) {
         UILabel *empty = [[UILabel alloc] initWithFrame:CGRectMake(16, 100, self.view.bounds.size.width - 32, 60)];
         empty.text = @"Здесь пока пусто";
@@ -121,7 +121,6 @@ static UIImage *RSListCachedImage(NSString *urlString) {
     [cell.contentView addSubview:card];
     [card release];
 
-    // Картинка во всю карточку; тег постоянный для колонки — его никогда не меняем
     UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 145, 100)];
     icon.tag = 101 + col;
     icon.contentMode = UIViewContentModeScaleAspectFill;
@@ -130,7 +129,6 @@ static UIImage *RSListCachedImage(NSString *urlString) {
     [card addSubview:icon];
     [icon release];
 
-    // Заглушка с первой буквой, пока иконка не загрузилась
     UILabel *letter = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 145, 68)];
     letter.tag = 4;
     letter.font = [UIFont boldSystemFontOfSize:34];
@@ -140,7 +138,6 @@ static UIImage *RSListCachedImage(NSString *urlString) {
     [card addSubview:letter];
     [letter release];
 
-    // Полоска поверх картинки: имя + категория
     UIView *strip = [[UIView alloc] initWithFrame:CGRectMake(0, 68, 145, 32)];
     strip.tag = 5;
     strip.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
@@ -184,7 +181,16 @@ static UIImage *RSListCachedImage(NSString *urlString) {
     meta.text = [NSString stringWithFormat:@"%@ · %@",
                  [app objectForKey:@"category"], [app objectForKey:@"size"]];
 
-    // Заглушка с первой буквой названия — видна, пока нет картинки
+    // Отмечаем установленные и требующие обновления
+    NSString *instVer = RSInstalledVersionForApp(app);
+    if (instVer) {
+        if (RSVersionsSame(instVer, [app objectForKey:@"version"])) {
+            meta.text = [meta.text stringByAppendingString:@" · установлено"];
+        } else {
+            meta.text = [meta.text stringByAppendingString:@" · ОБНОВЛЕНИЕ"];
+        }
+    }
+
     NSString *n = [app objectForKey:@"name"];
     letter.text = (n.length > 0) ? [[n substringToIndex:1] uppercaseString] : @"?";
     letter.hidden = NO;
@@ -199,7 +205,6 @@ static UIImage *RSListCachedImage(NSString *urlString) {
             UIImage *img = RSListCachedImage(iconURL);
             if (!img) return;
             dispatch_async(dispatch_get_main_queue(), ^{
-                // Ставим картинку только если эта иконка всё ещё ждёт этот URL
                 NSString *want = [_pendingIcons objectForKey:key];
                 if (!want || ![want isEqualToString:iconURL]) return;
                 [_pendingIcons removeObjectForKey:key];
