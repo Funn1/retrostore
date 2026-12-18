@@ -4,7 +4,7 @@ on: [push]
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Скачать код
         uses: actions/checkout@v4
@@ -12,9 +12,7 @@ jobs:
       - name: Установить зависимости
         run: |
           sudo apt-get update
-          sudo apt-get install -y xz-utils fakeroot zip libssl-dev libplist-dev libtinfo5 || \
-          { curl -L -o /tmp/libtinfo5.deb http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb && sudo dpkg -i /tmp/libtinfo5.deb; }
-
+          sudo apt-get install -y xz-utils fakeroot zip libssl-dev libplist-dev libtinfo5
 
       - name: Собрать ldid
         run: |
@@ -50,9 +48,7 @@ jobs:
           rm -rf ~/theos/toolchain/linux
           mkdir -p ~/theos/toolchain/linux/iphone
           cp -a "$SRC"/. ~/theos/toolchain/linux/iphone/
-          ls ~/theos/toolchain/linux/iphone/bin/clang
-
-
+          ~/theos/toolchain/linux/iphone/bin/clang --version
 
       - name: Сборка
         run: make package FINALPACKAGE=1
