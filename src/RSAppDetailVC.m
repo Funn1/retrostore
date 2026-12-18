@@ -1,5 +1,8 @@
 #import "RSAppDetailVC.h"
 #import <QuartzCore/QuartzCore.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#import <dlfcn.h>
 
 @interface RSAppDetailVC () <UIAlertViewDelegate>
 @end
@@ -70,7 +73,7 @@
     UIAlertView *_installAlert;
     NSMutableData *_dlData;
     long long _dlExpected;
-    NSURLConnection *_dlConn;
+    id _dlConn; // NSURLConnection ищем в рантайме, без линковки
     NSString *_dlPath;
     NSString *_dlExt;
 }
@@ -85,6 +88,7 @@
 }
 
 - (void)dealloc {
+    [self cancelConnection];
     [_app release];
     [_shots release];
     [_progressAlert release];
@@ -408,18 +412,74 @@
     _dlData = [[NSMutableData data] retain];
     _dlExpected = 0;
 
-    // Загрузка через NSURLConnection: делегатские методы дают реальный прогресс
-    NSURLRequest *req = [NSURLRequest requestWithURL:url];
-    _dlConn = [[NSURLConnection alloc] initWithRequest:req delegate:self startImmediately:YES];
+    // Загрузка через NSURLConnection, найденный в рантайме:
+    // даёт реальный прогресс и не зависит от того, каким SDK собран бинарник
+    [self startConnectionWithRequest:[NSURLRequest requestWithURL:url]];
 }
 
-- (void)connection:(NSURLConnection *)conn didReceiveResponse:(NSURLResponse *)resp {
+// Ищем NSURLConnection в рантайме: на разных iOS он экспортируется
+// разными фреймворками, поэтому линковка новым SDK ломает запуск
+- (void)startConnectionWithRequest:(NSURLRequest *)req {
+    Class connClass = objc_getClass("NSURLConnection");
+
+    // Если класс ещё не загружен — пробуем принудительно подгрузить CFNetwork
+    if (!connClass) {
+        dlopen("/System/Library/Frameworks/CFNetwork.framework/CFNetwork", RTLD_LAZY);
+        connClass = objc_getClass("NSURLConnection");
+    }
+
+    SEL initSel = NSSelectorFromString(@"initWithRequest:delegate:startImmediately:");
+
+    if (!connClass) {
+        [self fallbackDownload:req.URL];
+        return;
+    }
+
+    id conn = ((id(*)(id, SEL))objc_msgSend)(connClass, @selector(alloc));
+
+    if (![conn respondsToSelector:initSel]) {
+        [conn release];
+        [self fallbackDownload:req.URL];
+        return;
+    }
+
+    conn = ((id(*)(id, SEL, id, id, BOOL))objc_msgSend)(conn, initSel, req, self, YES);
+    _dlConn = conn;
+}
+
+- (void)cancelConnection {
+    if (_dlConn) {
+        ((void(*)(id, SEL))objc_msgSend)(_dlConn, @selector(cancel));
+        [_dlConn release];
+        _dlConn = nil;
+    }
+}
+
+// Запасной путь без прогресса: если NSURLConnection найти не удалось
+- (void)fallbackDownload:(NSURL *)url {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSData *data = [NSData dataWithContentsOfURL:url];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (data && data.length > 0) {
+                [_dlData setData:data];
+                [self finishDownload];
+            } else {
+                [self closeDownloadUI];
+                [self showDelayedAlertWithTitle:@"Ошибка"
+                                         message:@"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова."
+                                       canInstall:NO];
+            }
+        });
+    });
+}
+
+- (void)connection:(id)conn didReceiveResponse:(id)resp {
     long long expected = [resp expectedContentLength];
     _dlExpected = (expected > 0) ? expected : 0; // -1 значит «размер неизвестен»
     [self updateProgressUI];
 }
 
-- (void)connection:(NSURLConnection *)conn didReceiveData:(NSData *)data {
+- (void)connection:(id)conn didReceiveData:(NSData *)data {
     [_dlData appendData:data];
     [self updateProgressUI];
 }
@@ -437,11 +497,11 @@
     }
 }
 
-- (void)connectionDidFinishLoading:(NSURLConnection *)conn {
+- (void)connectionDidFinishLoading:(id)conn {
     [self finishDownload];
 }
 
-- (void)connection:(NSURLConnection *)conn didFailWithError:(NSError *)err {
+- (void)connection:(id)conn didFailWithError:(NSError *)err {
     [_dlData release];
     _dlData = nil;
     [self closeDownloadUI];
@@ -455,8 +515,7 @@
     [_progressAlert release];
     _progressAlert = nil;
     _progressBar = nil;
-    [_dlConn release];
-    _dlConn = nil;
+    [self cancelConnection];
 }
 
 - (void)finishDownload {
@@ -483,6 +542,7 @@
         message = [NSString stringWithFormat:@"%@ · %.1f МБ\nУстановить сейчас?",
                    [_dlPath lastPathComponent], _dlData.length / 1048576.0];
     } else if (_dlData.length > 0 && !looksOK) {
+        // Сервер отдал не файл, а страницу
         title = @"Ошибка";
         message = @"Сервер вернул не файл, а страницу.\nПроверьте ссылку в apps.json.";
     } else {
@@ -561,7 +621,7 @@
             cmd = [NSString stringWithFormat:@"/usr/bin/ipainstaller '%@'", path];
         } else {
             UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Нужен ipainstaller"
-                            message:@"Для установки IPA с телефона установите из Cydia утилиту ipainstaller (репозиторий tihmstar) и AppSync для вашей версии iOS. Файл уже сохранён и готов:\n\nПоказать?"
+                            message:@"Для установки IPA с телефона установите из Cydia утилиту ipainstaller (репозиторий tihmstar) и AppSync для вашей версии iOS. Файл уже сохранён и готов к установке."
                            delegate:nil
                   cancelButtonTitle:@"Закрыть"
                   otherButtonTitles:nil];
