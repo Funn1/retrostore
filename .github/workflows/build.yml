@@ -25,7 +25,8 @@ jobs:
         run: |
           git clone --recursive --depth 1 --shallow-submodules https://github.com/theos/theos.git ~/theos
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
-          git clone --depth 1 https://github.com/theos/sdks.git ~/theos/sdks
+          [ -d ~/theos/sdks ] || git clone --depth 1 https://github.com/theos/sdks.git ~/theos/sdks
+
 
       - name: Сборка
         run: make package FINALPACKAGE=1
