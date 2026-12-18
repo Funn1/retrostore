@@ -21,21 +21,32 @@ jobs:
           make -j$(nproc)
           sudo make install
 
-      - name: Установить Theos и тулчейн
+      - name: Установить Theos
         run: |
           git clone --recursive --depth 1 --shallow-submodules https://github.com/theos/theos.git ~/theos
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
-          rm -rf ~/theos/sdks
-          git clone --depth 1 https://github.com/theos/sdks.git ~/theos/sdks
+
+      - name: Установить SDK
+        run: |
+          git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
+          mkdir -p ~/theos/sdks
+          cp -r /tmp/sdks/iPhoneOS9.3.sdk ~/theos/sdks/
           ls ~/theos/sdks
 
-
-
+      - name: Установить тулчейн
+        run: |
+          curl -L -o toolchain.tar.lzma https://github.com/sbingner/llvm-project/releases/download/v10.0.0-1/linux-ios-arm64e-clang-toolchain.tar.lzma
+          mkdir -p /tmp/tc ~/theos/toolchain/linux/iphone
+          tar --lzma -xf toolchain.tar.lzma -C /tmp/tc
+          if [ -d /tmp/tc/linux-ios-arm64e-clang-toolchain ]; then
+            mv /tmp/tc/linux-ios-arm64e-clang-toolchain/* ~/theos/toolchain/linux/iphone/
+          else
+            mv /tmp/tc/* ~/theos/toolchain/linux/iphone/
+          fi
+          ls ~/theos/toolchain/linux/iphone
 
       - name: Сборка
         run: make package FINALPACKAGE=1
-        working-directory: ${{ github.workspace }}
-
 
       - name: Упаковать в IPA
         run: |
