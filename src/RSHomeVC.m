@@ -2,7 +2,30 @@
 #import "RSDataStore.h"
 #import "RSAppDetailVC.h"
 
-@interface RSHomeVC () <UISearchBarDelegate>
+#pragma mark - Кэш картинок (общий для всех списков)
+
+static NSMutableDictionary *RSHomeImageCache = nil;
+
+static UIImage *RSHomeCachedImage(NSString *urlString) {
+    if (!urlString || urlString.length < 5) return nil;
+    if (!RSHomeImageCache) RSHomeImageCache = [[NSMutableDictionary alloc] init];
+
+    @synchronized (RSHomeImageCache) {
+        UIImage *cached = [RSHomeImageCache objectForKey:urlString];
+        if (cached) return cached;
+    }
+
+    NSData *data = [NSData dataWithContentsOfURL:[NSURL URLWithString:urlString]];
+    UIImage *img = [UIImage imageWithData:data];
+    if (img) {
+        @synchronized (RSHomeImageCache) {
+            [RSHomeImageCache setObject:img forKey:urlString];
+        }
+    }
+    return img;
+}
+
+@interface RSHomeVC () <UISearchBarDelegate, UIScrollViewDelegate>
 @end
 
 @implementation RSHomeVC {
@@ -17,12 +40,15 @@
     UIView *_searchHeader;
     UISearchBar *_search;
     NSMutableArray *_filtered;
+    NSMutableDictionary *_pendingIcons; // какой URL ждёт каждая иконка
     BOOL _searching;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
+
+    _pendingIcons = [[NSMutableDictionary alloc] init];
 
     UIBarButtonItem *dots = [[UIBarButtonItem alloc] initWithTitle:@"•••"
                                                               style:UIBarButtonItemStylePlain
@@ -146,6 +172,7 @@
         UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(w - 92, 40, 72, 72)];
         icon.layer.cornerRadius = 14.0;
         icon.clipsToBounds = YES;
+        icon.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.25];
         [self loadImage:[app objectForKey:@"icon"] intoView:icon];
         [slide addSubview:icon];
         [icon release];
@@ -218,16 +245,24 @@
     [detail release];
 }
 
+// Загрузка с кэшем и защитой: картинку получает только та ячейка,
+// которая всё ещё ждёт именно этот URL — при прокрутке ничего не перепутается
 - (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
     view.image = nil;
     if (!urlString || urlString.length < 5) return;
+
+    NSString *key = [NSValue valueWithNonretainedObject:view];
+    [_pendingIcons setObject:urlString forKey:key];
+
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:urlString]]];
-        if (img) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                view.image = img;
-            });
-        }
+        UIImage *img = RSHomeCachedImage(urlString);
+        if (!img) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSString *want = [_pendingIcons objectForKey:key];
+            if (!want || ![want isEqualToString:urlString]) return;
+            [_pendingIcons removeObjectForKey:key];
+            view.image = img;
+        });
     });
 }
 
@@ -314,6 +349,7 @@
         icon.tag = 1;
         icon.layer.cornerRadius = 11.0;
         icon.clipsToBounds = YES;
+        icon.backgroundColor = [UIColor colorWithWhite:0.88 alpha:1.0];
         [cell.contentView addSubview:icon];
         [icon release];
 
@@ -382,7 +418,7 @@
 
 - (void)showAbout {
     UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"RetroStore"
-                                                    message:@"Автор: Funn1_4pda\nMail: funn68@gmail.com\nGitHub: retrostore\nСборка: 3"
+                                                    message:@"Автор: Funn1_4pda\nMail: funn68@gmail.com\nGitHub: retrostore\nСборка: 5"
                                                    delegate:nil
                                           cancelButtonTitle:@"Закрыть"
                                           otherButtonTitles:nil];
@@ -397,6 +433,7 @@
     [_featured release];
     [_list release];
     [_filtered release];
+    [_pendingIcons release];
     [_header release];
     [_searchHeader release];
     [super dealloc];

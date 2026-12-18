@@ -1,5 +1,5 @@
 #import <UIKit/UIKit.h>
 
 @interface RSAppListVC : UIViewController <UITableViewDataSource, UITableViewDelegate>
-- (id)initWithCategory:(NSString *)category;
+- (id)initWithTitle:(NSString *)title apps:(NSArray *)apps;
 @end

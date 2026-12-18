@@ -1,190 +1,172 @@
 #import "RSAppListVC.h"
-#import "RSDataStore.h"
 #import "RSAppDetailVC.h"
+#import <QuartzCore/QuartzCore.h>
 
-@implementation RSAppListVC {
-    NSString *_category;
-    NSArray *_apps;
-    UITableView *_table;
+#pragma mark - Кэш картинок (общий для всех списков)
+
+static NSMutableDictionary *RSImageCache = nil;
+
+static UIImage *RSCachedImageForURL(NSString *urlString) {
+    if (!urlString || urlString.length < 5) return nil;
+    if (!RSImageCache) RSImageCache = [[NSMutableDictionary alloc] init];
+
+    @synchronized (RSImageCache) {
+        UIImage *cached = [RSImageCache objectForKey:urlString];
+        if (cached) return cached;
+    }
+
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    if (!data) return nil;
+    UIImage *img = [UIImage imageWithData:data];
+    if (img) {
+        @synchronized (RSImageCache) {
+            [RSImageCache setObject:img forKey:urlString];
+        }
+    }
+    return img;
 }
 
-- (id)initWithCategory:(NSString *)category {
-    self = [super init];
+#pragma mark - Список приложений категории
+
+@implementation RSAppListVC {
+    NSString *_listTitle;
+    NSArray *_apps;
+    UITableView *_table;
+    NSMutableDictionary *_rowURLs; // какой URL ждёт каждая строка
+}
+
+- (id)initWithTitle:(NSString *)title apps:(NSArray *)apps {
+    self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _category = [category retain];
-        self.title = category;
+        _listTitle = [title retain];
+        _apps = [apps retain];
+        self.title = title;
     }
     return self;
 }
 
 - (void)dealloc {
-    [_category release];
+    [_listTitle release];
     [_apps release];
     [_table release];
+    [_rowURLs release];
     [super dealloc];
+}
+
+- (void)loadView {
+    _table = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)
+                                          style:UITableViewStylePlain];
+    _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _table.dataSource = self;
+    _table.delegate = self;
+    _table.backgroundColor = [UIColor whiteColor];
+    self.view = _table;
+    [_table release];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
+    [_rowURLs release];
+    _rowURLs = [[NSMutableDictionary alloc] init];
 
-    [_apps release];
-    _apps = [[[RSDataStore sharedStore] appsForCategory:_category] retain];
-
-    _table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
-    _table.delegate = self;
-    _table.dataSource = self;
-    _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _table.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
-    _table.separatorStyle = UITableViewCellSeparatorStyleNone;
-    [self.view addSubview:_table];
-    [_table release];
+    if (_apps.count == 0) {
+        UILabel *empty = [[UILabel alloc] initWithFrame:CGRectMake(16, 100, 288, 60)];
+        empty.text = @"Здесь пока пусто";
+        empty.font = [UIFont systemFontOfSize:15];
+        empty.textColor = [UIColor colorWithWhite:0.5 alpha:1.0];
+        empty.textAlignment = UITextAlignmentCenter;
+        empty.backgroundColor = [UIColor clearColor];
+        self.tableView = nil; // не используем — просто фон
+        [_table addSubview:empty];
+        [empty release];
+    }
 }
 
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    return (_apps.count + 1) / 2;
+#pragma mark - Таблица
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)_apps.count;
 }
 
-- (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
-    return 116.0;
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return 72;
 }
 
-- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
-    static NSString *id_ = @"GridCell";
-    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:id_];
-    if (cell == nil) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:id_];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
-        [self buildColumn:cell col:0 offsetX:0];
-        [self buildColumn:cell col:1 offsetX:155];
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    static NSString *CellID = @"RSAppCell";
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:CellID];
+    if (!cell) {
+        cell = [[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                       reuseIdentifier:CellID] autorelease];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+
+        UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(12, 9, 54, 54)];
+        icon.tag = 101;
+        icon.layer.cornerRadius = 12.0;
+        icon.clipsToBounds = YES;
+        icon.backgroundColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+        [cell.contentView addSubview:icon];
+        [icon release];
+
+        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(78, 14, 320 - 78 - 30, 22)];
+        name.tag = 102;
+        name.font = [UIFont boldSystemFontOfSize:17];
+        name.textColor = [UIColor colorWithWhite:0.15 alpha:1.0];
+        name.backgroundColor = [UIColor clearColor];
+        [cell.contentView addSubview:name];
+        [name release];
+
+        UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(78, 40, 320 - 78 - 30, 18)];
+        meta.tag = 103;
+        meta.font = [UIFont systemFontOfSize:13];
+        meta.textColor = [UIColor colorWithWhite:0.45 alpha:1.0];
+        meta.backgroundColor = [UIColor clearColor];
+        [cell.contentView addSubview:meta];
+        [meta release];
     }
 
-    for (int col = 0; col < 2; col++) {
-        int index = (int)(ip.row * 2) + col;
-        UIView *card = [cell viewWithTag:100 + col];
-        if (index < (int)_apps.count) {
-            card.hidden = NO;
-            [self fillCard:card col:col withApp:[_apps objectAtIndex:index] index:index];
-        } else {
-            card.hidden = YES;
-        }
-    }
+    NSDictionary *app = [_apps objectAtIndex:indexPath.row];
+
+    UILabel *nameLabel = (UILabel *)[cell.contentView viewWithTag:102];
+    nameLabel.text = [app objectForKey:@"name"];
+
+    UILabel *metaLabel = (UILabel *)[cell.contentView viewWithTag:103];
+    metaLabel.text = [NSString stringWithFormat:@"%@ · %@",
+                      [app objectForKey:@"version"], [app objectForKey:@"size"]];
+
+    UIImageView *iconView = (UIImageView *)[cell.contentView viewWithTag:101];
+    iconView.image = nil;
+
+    [self loadIcon:[app objectForKey:@"icon"] forRow:indexPath.row];
     return cell;
 }
 
-- (void)buildColumn:(UITableViewCell *)cell col:(int)col offsetX:(CGFloat)x {
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(x + 10, 8, 145, 100)];
-    card.tag = 100 + col;
-    card.backgroundColor = [UIColor whiteColor];
-    card.layer.cornerRadius = 10.0;
-    card.clipsToBounds = YES;
-    [cell.contentView addSubview:card];
-    [card release];
+// Качаем иконку в фоне; при возврате проверяем, что строка всё ещё ждёт именно этот URL —
+// иначе при быстрой прокрутке картинка уедет не в свою ячейку
+- (void)loadIcon:(NSString *)urlString forRow:(NSUInteger)row {
+    if (!urlString || urlString.length < 5) return;
+    [_rowURLs setObject:urlString forKey:[NSNumber numberWithUnsignedInteger:row]];
 
-    // Картинка во всю карточку
-    UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 145, 100)];
-    icon.tag = 1;
-    icon.contentMode = UIViewContentModeScaleAspectFill;
-    icon.clipsToBounds = YES;
-    icon.backgroundColor = [UIColor colorWithWhite:0.88 alpha:1.0];
-    [card addSubview:icon];
-    [icon release];
-
-    // Заглушка с первой буквой, пока иконка не загрузилась
-    UILabel *letter = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 145, 68)];
-    letter.tag = 4;
-    letter.font = [UIFont boldSystemFontOfSize:34];
-    letter.textColor = [UIColor colorWithWhite:0.55 alpha:1.0];
-    letter.textAlignment = NSTextAlignmentCenter;
-    letter.backgroundColor = [UIColor clearColor];
-    [card addSubview:letter];
-    [letter release];
-
-    // Полоска поверх картинки: имя + категория
-    UIView *strip = [[UIView alloc] initWithFrame:CGRectMake(0, 68, 145, 32)];
-    strip.tag = 5;
-    strip.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
-    [card addSubview:strip];
-    [strip release];
-
-    UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(3, 2, 139, 15)];
-    name.tag = 2;
-    name.font = [UIFont boldSystemFontOfSize:12];
-    name.textColor = [UIColor whiteColor];
-    name.textAlignment = NSTextAlignmentCenter;
-    name.backgroundColor = [UIColor clearColor];
-    name.lineBreakMode = NSLineBreakByTruncatingTail;
-    [strip addSubview:name];
-    [name release];
-
-    UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(3, 16, 139, 13)];
-    meta.tag = 3;
-    meta.font = [UIFont systemFontOfSize:10];
-    meta.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
-    meta.textAlignment = NSTextAlignmentCenter;
-    meta.backgroundColor = [UIColor clearColor];
-    meta.lineBreakMode = NSLineBreakByTruncatingTail;
-    [strip addSubview:meta];
-    [meta release];
-
-    UIButton *btn = [UIButton buttonWithType:UIButtonTypeRoundedRect];
-    btn.frame = card.bounds;
-    btn.tag = 200 + col;
-    btn.backgroundColor = [UIColor clearColor];
-    [card addSubview:btn];
-}
-
-- (void)fillCard:(UIView *)card col:(int)col withApp:(NSDictionary *)app index:(int)index {
-    UIImageView *icon = (UIImageView *)[card viewWithTag:1];
-    UILabel *letter = (UILabel *)[card viewWithTag:4];
-    UILabel *name = (UILabel *)[card viewWithTag:2];
-    UILabel *meta = (UILabel *)[card viewWithTag:3];
-
-    // Полоска и подписи
-    name.text = [app objectForKey:@"name"];
-    meta.text = [NSString stringWithFormat:@"%@ · %@",
-                 [app objectForKey:@"category"], [app objectForKey:@"size"]];
-
-    // Заглушка с первой буквой названия
-    NSString *n = [app objectForKey:@"name"];
-    if (n.length > 0) {
-        letter.text = [[n substringToIndex:1] uppercaseString];
-    } else {
-        letter.text = @"?";
-    }
-    letter.hidden = NO;
-    icon.image = nil;
-    icon.tag = 5000 + index; // метка «для какого приложения эта иконка»
-
-    NSString *iconURL = [app objectForKey:@"icon"];
-    if (iconURL && iconURL.length > 5) {
-        UIImageView *capturedIcon = icon;
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:iconURL]]];
-            if (img) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    // Ставим картинку только если карточка всё ещё показывает это приложение
-                    if ((int)capturedIcon.tag - 5000 == index) {
-                        capturedIcon.image = img;
-                        UILabel *l = (UILabel *)[card viewWithTag:4];
-                        if (l) l.hidden = YES;
-                    }
-                });
-            }
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        UIImage *img = RSCachedImageForURL(urlString);
+        if (!img) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSNumber *want = [_rowURLs objectForKey:[NSNumber numberWithUnsignedInteger:row]];
+            if (!want || ![want isEqualToString:urlString]) return;
+            NSIndexPath *ip = [NSIndexPath indexPathForRow:row inSection:0];
+            UITableViewCell *cell = [_table cellForRowAtIndexPath:ip];
+            if (!cell) return;
+            UIImageView *iv = (UIImageView *)[cell.contentView viewWithTag:101];
+            iv.image = img;
         });
-    }
-
-    UIButton *btn = (UIButton *)[card viewWithTag:200 + col];
-    [btn removeTarget:nil action:nil forControlEvents:UIControlEventAllEvents];
-    btn.tag = 1000 + index;
-    [btn addTarget:self action:@selector(cardTapped:) forControlEvents:UIControlEventTouchUpInside];
+    });
 }
 
-- (void)cardTapped:(UIButton *)btn {
-    int index = btn.tag - 1000;
-    if (index < 0 || index >= (int)_apps.count) return;
-    NSDictionary *app = [_apps objectAtIndex:index];
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSDictionary *app = [_apps objectAtIndex:indexPath.row];
     RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
     [self.navigationController pushViewController:detail animated:YES];
     [detail release];
