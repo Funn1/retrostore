@@ -153,7 +153,7 @@
     [btn addTarget:self action:@selector(downloadTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:btn];
 
-    // Раскладка ниже хедера: скриншоты (если есть), затем описание
+    // Раскладка ниже хедера: скриншоты (если есть), описание, разработчик
     CGFloat y = 226;
 
     [_shots release];
@@ -220,8 +220,50 @@
     [self.view addSubview:desc];
     [desc release];
 
+    y += h + 16;
+
+    // Графа «Разработчик»
+    NSString *dev = [_app objectForKey:@"developer"];
+    if (dev && dev.length > 0) {
+        UILabel *devTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, y, w - 32, 22)];
+        devTitle.text = @"Разработчик";
+        devTitle.font = [UIFont boldSystemFontOfSize:16];
+        devTitle.textColor = [UIColor colorWithWhite:0.3 alpha:1.0];
+        [self.view addSubview:devTitle];
+        [devTitle release];
+
+        y += 26;
+
+        UILabel *devLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, y, w - 32, 20)];
+        devLabel.text = dev;
+        devLabel.font = [UIFont systemFontOfSize:14];
+        devLabel.textColor = [UIColor colorWithWhite:0.35 alpha:1.0];
+        devLabel.numberOfLines = 0;
+        devLabel.lineBreakMode = NSLineBreakByWordWrapping;
+        CGFloat devH = [devLabel sizeThatFits:CGSizeMake(w - 32, CGFLOAT_MAX)].height;
+        devLabel.frame = CGRectMake(16, y, w - 32, devH + 4);
+        devLabel.userInteractionEnabled = YES;
+
+        // Если вписан сайт — по тапу открываем в Safari
+        if ([dev hasPrefix:@"http://"] || [dev hasPrefix:@"https://"]) {
+            UITapGestureRecognizer *devTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(devTapped:)];
+            [devLabel addGestureRecognizer:devTap];
+            [devTap release];
+        }
+
+        [self.view addSubview:devLabel];
+        [devLabel release];
+
+        y += devH + 16;
+    }
+
     UIScrollView *scroll = (UIScrollView *)self.view;
-    scroll.contentSize = CGSizeMake(w, y + h + 40);
+    scroll.contentSize = CGSizeMake(w, y + 40);
+}
+
+- (void)devTapped:(UITapGestureRecognizer *)t {
+    NSURL *url = [NSURL URLWithString:[_app objectForKey:@"developer"]];
+    if (url) [[UIApplication sharedApplication] openURL:url];
 }
 
 - (void)loadImage:(NSString *)urlString intoTag:(int)tag {
@@ -310,8 +352,27 @@
             [_progressAlert dismissWithClickedButtonIndex:0 animated:YES];
 
             NSString *message;
-            if (data && data.length > 0 && [data writeToFile:path atomically:YES]) {
-                message = [NSString stringWithFormat:@"Готово!\nФайл сохранён:\n%@", fileName];
+
+            // Проверки: файл скачался и это действительно пакет, а не страница облака
+            BOOL looksOK = NO;
+            if (data && data.length > 0) {
+                if ([ext caseInsensitiveCompare:@"ipa"] == NSOrderedSame) {
+                    // ipa — это zip, начинается с "PK"
+                    if (data.length > 4) {
+                        const char *bytes = (const char *)[data bytes];
+                        looksOK = (bytes[0] == 'P' && bytes[1] == 'K');
+                    }
+                } else {
+                    looksOK = YES; // deb и прочие — проверяем только непустоту
+                }
+            }
+
+            if (looksOK && [data writeToFile:path atomically:YES]) {
+                message = [NSString stringWithFormat:@"Готово!\nРазмер: %.1f МБ\nФайл сохранён:\n%@",
+                           data.length / 1048576.0, fileName];
+            } else if (data && data.length > 0 && !looksOK) {
+                // Сервер отдал не файл, а страницу
+                message = @"Сервер вернул не файл, а страницу.\nВ apps.json нужна ПРЯМАЯ ссылка на пакет.";
             } else {
                 message = @"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова.";
             }
