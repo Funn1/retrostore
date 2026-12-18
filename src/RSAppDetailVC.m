@@ -4,6 +4,19 @@
 #import <objc/runtime.h>
 #import <dlfcn.h>
 
+// Создаёт NSURLRequest в рантайме: на iOS 6 класс живёт в Foundation,
+// а новый SDK линкует его к CFNetwork — прямой вызов валил загрузчик
+static id RSURLRequestWithURL(NSURL *url) {
+    Class c = objc_getClass("NSURLRequest");
+    if (!c) {
+        dlopen("/System/Library/Frameworks/CFNetwork.framework/CFNetwork", RTLD_LAZY);
+        c = objc_getClass("NSURLRequest");
+    }
+    if (!c) return nil;
+    return ((id(*)(id, SEL, id))objc_msgSend)(c, @selector(requestWithURL:), url);
+}
+
+
 @interface RSAppDetailVC () <UIAlertViewDelegate>
 @end
 
@@ -414,12 +427,12 @@
 
     // Загрузка через NSURLConnection, найденный в рантайме:
     // даёт реальный прогресс и не зависит от того, каким SDK собран бинарник
-    [self startConnectionWithRequest:[NSURLRequest requestWithURL:url]];
+    [self startDownloadWithURL:url];
 }
 
-// Ищем NSURLConnection в рантайме: на разных iOS он экспортируется
-// разными фреймворками, поэтому линковка новым SDK ломает запуск
-- (void)startConnectionWithRequest:(NSURLRequest *)req {
+// Ищем NSURLConnection и строим запрос в рантайме, без линковки:
+// на разных iOS эти классы экспортируются разными фреймворками
+- (void)startDownloadWithURL:(NSURL *)url {
     Class connClass = objc_getClass("NSURLConnection");
 
     // Если класс ещё не загружен — пробуем принудительно подгрузить CFNetwork
@@ -428,18 +441,20 @@
         connClass = objc_getClass("NSURLConnection");
     }
 
-    SEL initSel = NSSelectorFromString(@"initWithRequest:delegate:startImmediately:");
+    id req = RSURLRequestWithURL(url);
 
-    if (!connClass) {
-        [self fallbackDownload:req.URL];
+    if (!connClass || !req) {
+        [self fallbackDownload:url];
         return;
     }
+
+    SEL initSel = NSSelectorFromString(@"initWithRequest:delegate:startImmediately:");
 
     id conn = ((id(*)(id, SEL))objc_msgSend)(connClass, @selector(alloc));
 
     if (![conn respondsToSelector:initSel]) {
         [conn release];
-        [self fallbackDownload:req.URL];
+        [self fallbackDownload:url];
         return;
     }
 
@@ -447,13 +462,6 @@
     _dlConn = conn;
 }
 
-- (void)cancelConnection {
-    if (_dlConn) {
-        ((void(*)(id, SEL))objc_msgSend)(_dlConn, @selector(cancel));
-        [_dlConn release];
-        _dlConn = nil;
-    }
-}
 
 // Запасной путь без прогресса: если NSURLConnection найти не удалось
 - (void)fallbackDownload:(NSURL *)url {
