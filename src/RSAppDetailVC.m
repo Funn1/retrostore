@@ -74,7 +74,7 @@
     if (!desc.text || desc.text.length == 0) desc.text = @"Описание появится позже.";
     desc.font = [UIFont systemFontOfSize:14];
     desc.numberOfLines = 0;
-    desc.lineBreakMode = UILineBreakModeWordWrap;
+    desc.lineBreakMode = NSLineBreakByWordWrapping;
     desc.textColor = [UIColor colorWithWhite:0.25 alpha:1.0];
     [_scroll addSubview:desc];
 
