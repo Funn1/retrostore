@@ -32,6 +32,19 @@ jobs:
           mkdir -p ~/theos/sdks
           cp -r /tmp/sdks/iPhoneOS9.3.sdk ~/theos/sdks/
           ls ~/theos/sdks
+          
+      - name: Заглушка liblaunch.dylib
+        run: |
+          SDK=~/theos/sdks/iPhoneOS9.3.sdk
+          echo "static int stub;" > /tmp/stub.c
+          ~/theos/toolchain/linux/iphone/bin/clang \
+            -target armv7-apple-ios6.0 -arch armv7 \
+            -nostdlib -dynamiclib \
+            -Wl,-install_name,/usr/lib/system/liblaunch.dylib \
+            /tmp/stub.c \
+            -o $SDK/usr/lib/system/liblaunch.dylib
+          ls -la $SDK/usr/lib/system/liblaunch.dylib
+    
 
       - name: Установить тулчейн
         run: |
