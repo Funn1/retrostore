@@ -5,6 +5,7 @@
 @implementation RSHomeVC {
     UIScrollView *_slider;
     UIPageControl *_dots;
+    UIView *_header;
     NSTimer *_timer;
     UITableView *_table;
     NSArray *_featured;
@@ -18,40 +19,46 @@
 
     CGFloat w = self.view.bounds.size.width;
 
-    // Слайдер витрины
+    _table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
+    _table.delegate = self;
+    _table.dataSource = self;
+    _table.separatorColor = [UIColor colorWithRed:0.88 green:0.89 blue:0.91 alpha:1.0];
+    _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _table.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
+    [self.view addSubview:_table];
+    [_table release];
+
+    // Слайдер и точки — шапка таблицы
+    _header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 210)];
+    _header.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
+
     _slider = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, w, 180)];
     _slider.pagingEnabled = YES;
     _slider.showsHorizontalScrollIndicator = NO;
     _slider.delegate = self;
     _slider.tag = 100;
-    [self.view addSubview:_slider];
+    [_header addSubview:_slider];
     [_slider release];
 
     _dots = [[UIPageControl alloc] initWithFrame:CGRectMake(0, 182, w, 20)];
     _dots.currentPageIndicatorTintColor = [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
-    [self.view addSubview:_dots];
+    [_header addSubview:_dots];
     [_dots release];
 
-    // Таблица начинается ПОД слайдером
-    CGFloat topOffset = 210.0;
-    _table = [[UITableView alloc] initWithFrame:CGRectMake(0, topOffset, w, self.view.bounds.size.height - topOffset) style:UITableViewStylePlain];
-    _table.delegate = self;
-    _table.dataSource = self;
-    _table.separatorColor = [UIColor colorWithRed:0.88 green:0.89 blue:0.91 alpha:1.0];
-    [self.view addSubview:_table];
-    [_table release];
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(sliderTapped:)];
+    [_slider addGestureRecognizer:tap];
+    [tap release];
 
-    _empty = [[UILabel alloc] initWithFrame:CGRectMake(0, topOffset, w, 60)];
+    _table.tableHeaderView = _header;
+    [_header release];
+
+    _empty = [[UILabel alloc] initWithFrame:CGRectMake(0, 240, w, 60)];
     _empty.text = @"Загрузка каталога…";
     _empty.textAlignment = NSTextAlignmentCenter;
     _empty.textColor = [UIColor grayColor];
     _empty.hidden = YES;
     [self.view addSubview:_empty];
     [_empty release];
-
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(sliderTapped:)];
-    [_slider addGestureRecognizer:tap];
-    [tap release];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(catalogUpdated:)
@@ -80,6 +87,9 @@
     _empty.hidden = _list.count > 0;
 
     CGFloat w = self.view.bounds.size.width;
+    _header.frame = CGRectMake(0, 0, w, 210);
+    _slider.frame = CGRectMake(0, 0, w, 180);
+    _dots.frame = CGRectMake(0, 182, w, 20);
     _slider.contentSize = CGSizeMake(w * _featured.count, 180);
     for (UIView *v in [_slider subviews]) [v removeFromSuperview];
 
@@ -124,6 +134,10 @@
 
     _dots.numberOfPages = _featured.count;
     _dots.currentPage = 0;
+
+    // Пересчёт шапки таблицы
+    _table.tableHeaderView = nil;
+    _table.tableHeaderView = _header;
     [_table reloadData];
 
     if (_featured.count > 1) {
@@ -249,6 +263,8 @@
     [_timer invalidate];
     [_timer release];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_featured release];
+    [_list release];
     [super dealloc];
 }
 

@@ -35,6 +35,8 @@
     _table.delegate = self;
     _table.dataSource = self;
     _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _table.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
+    _table.separatorStyle = UITableViewCellSeparatorStyleNone;
     [self.view addSubview:_table];
     [_table release];
 }
@@ -55,7 +57,7 @@
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
         [self buildColumn:cell col:0 offsetX:0];
-        [self buildColumn:cell col:1 offsetX:172];
+        [self buildColumn:cell col:1 offsetX:155];
     }
 
     for (int col = 0; col < 2; col++) {
@@ -72,7 +74,7 @@
 }
 
 - (void)buildColumn:(UITableViewCell *)cell col:(int)col offsetX:(CGFloat)x {
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(x + 10, 8, 152, 100)];
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(x + 10, 8, 145, 100)];
     card.tag = 100 + col;
     card.backgroundColor = [UIColor whiteColor];
     card.layer.cornerRadius = 10.0;
@@ -86,18 +88,20 @@
     [card addSubview:icon];
     [icon release];
 
-    UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(4, 66, 144, 16)];
+    UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(4, 66, 137, 16)];
     name.tag = 2;
     name.font = [UIFont boldSystemFontOfSize:13];
     name.textAlignment = NSTextAlignmentCenter;
+    name.backgroundColor = [UIColor clearColor];
     [card addSubview:name];
     [name release];
 
-    UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(4, 82, 144, 14)];
+    UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(4, 82, 137, 14)];
     meta.tag = 3;
     meta.font = [UIFont systemFontOfSize:11];
     meta.textColor = [UIColor grayColor];
     meta.textAlignment = NSTextAlignmentCenter;
+    meta.backgroundColor = [UIColor clearColor];
     [card addSubview:meta];
     [meta release];
 
@@ -132,7 +136,9 @@
 }
 
 - (void)cardTapped:(UIButton *)btn {
-    NSDictionary *app = [_apps objectAtIndex:btn.tag - 1000];
+    int index = btn.tag - 1000;
+    if (index < 0 || index >= (int)_apps.count) return;
+    NSDictionary *app = [_apps objectAtIndex:index];
     RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
     [self.navigationController pushViewController:detail animated:YES];
     [detail release];
