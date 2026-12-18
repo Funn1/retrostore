@@ -12,7 +12,9 @@ jobs:
       - name: Установить зависимости
         run: |
           sudo apt-get update
-          sudo apt-get install -y xz-utils fakeroot zip libssl-dev libplist-dev
+          sudo apt-get install -y xz-utils fakeroot zip libssl-dev libplist-dev libtinfo5 || \
+          { curl -L -o /tmp/libtinfo5.deb http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb && sudo dpkg -i /tmp/libtinfo5.deb; }
+
 
       - name: Собрать ldid
         run: |
@@ -38,13 +40,16 @@ jobs:
           curl -L -o toolchain.tar.lzma https://github.com/sbingner/llvm-project/releases/download/v10.0.0-1/linux-ios-arm64e-clang-toolchain.tar.lzma
           rm -rf /tmp/tc && mkdir -p /tmp/tc
           tar --lzma -xf toolchain.tar.lzma -C /tmp/tc
-          CLANG=$(find /tmp/tc -type f -name clang | head -1)
-          echo "clang найден: $CLANG"
-          ROOT=$(dirname $(dirname "$CLANG"))
-          echo "Корень тулчейна: $ROOT"
+          ls /tmp/tc
+          if [ -d /tmp/tc/ios-arm64e-clang-toolchain ]; then
+            SRC=/tmp/tc/ios-arm64e-clang-toolchain
+          else
+            SRC=$(dirname $(dirname $(find /tmp/tc -name clang | head -1)))
+          fi
+          echo "Источник: $SRC"
           rm -rf ~/theos/toolchain/linux
           mkdir -p ~/theos/toolchain/linux/iphone
-          cp -a "$ROOT"/. ~/theos/toolchain/linux/iphone/
+          cp -a "$SRC"/. ~/theos/toolchain/linux/iphone/
           ls ~/theos/toolchain/linux/iphone/bin/clang
 
 
