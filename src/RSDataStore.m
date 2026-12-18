@@ -2,8 +2,8 @@
 
 NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 
-// ССЫЛКА НА ВАШ КАТАЛОГ — замените ВАШ_НИК на логин GitHub
-#define CATALOG_URL @"https://raw.githubusercontent.com/ВАШ_НИК/retrostore-web/main/apps.json"
+// ССЫЛКА НА ВАШ КАТАЛОГ
+#define CATALOG_URL @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
 
 @implementation RSDataStore {
     NSArray *_apps;
@@ -21,7 +21,7 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 - (id)init {
     self = [super init];
     if (self) {
-        _apps = [NSArray array];
+        _apps = [[NSArray array] retain];
         [self loadFallback];
         [self loadCatalog];
     }
@@ -29,20 +29,21 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 }
 
 - (void)loadFallback {
-    _apps = [NSArray arrayWithObjects:
-             [NSDictionary dictionaryWithObjectsAndKeys:
-              @"Doodle Jump", @"name", @"1.6", @"version",
-              @"12 МБ", @"size", @"Игры", @"category",
-              @"", @"icon", @"", @"url", @"", @"desc", nil],
-             [NSDictionary dictionaryWithObjectsAndKeys:
-              @"Angry Birds", @"name", @"3.1", @"version",
-              @"25 МБ", @"size", @"Игры", @"category",
-              @"", @"icon", @"", @"url", @"", @"desc", nil],
-             [NSDictionary dictionaryWithObjectsAndKeys:
-              @"Converter", @"name", @"2.0", @"version",
-              @"3 МБ", @"size", @"Утилиты", @"category",
-              @"", @"icon", @"", @"url", @"", @"desc", nil],
-             nil];
+    [_apps release];
+    _apps = [[NSArray arrayWithObjects:
+              [NSDictionary dictionaryWithObjectsAndKeys:
+               @"Doodle Jump", @"name", @"1.6", @"version",
+               @"12 МБ", @"size", @"Игры", @"category",
+               @"", @"icon", @"", @"url", @"", @"desc", nil],
+              [NSDictionary dictionaryWithObjectsAndKeys:
+               @"Angry Birds", @"name", @"3.1", @"version",
+               @"25 МБ", @"size", @"Игры", @"category",
+               @"", @"icon", @"", @"url", @"", @"desc", nil],
+              [NSDictionary dictionaryWithObjectsAndKeys:
+               @"Converter", @"name", @"2.0", @"version",
+               @"3 МБ", @"size", @"Утилиты", @"category",
+               @"", @"icon", @"", @"url", @"", @"desc", nil],
+              nil] retain];
 }
 
 - (void)loadCatalog {
@@ -53,7 +54,8 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
             NSArray *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
             if ([parsed isKindOfClass:[NSArray class]] && parsed.count > 0) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    self->_apps = parsed;
+                    [self->_apps release];
+                    self->_apps = [parsed retain];
                     [[NSNotificationCenter defaultCenter] postNotificationName:RSCatalogUpdatedNotification object:nil];
                 });
             }

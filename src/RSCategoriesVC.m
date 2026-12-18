@@ -17,14 +17,20 @@
     _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:_table];
 
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updated:) name:RSCatalogUpdatedNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(updated:)
+                                                 name:RSCatalogUpdatedNotification
+                                               object:nil];
     [self refresh];
 }
 
-- (void)updated:(NSNotification *)n { [self refresh]; }
+- (void)updated:(NSNotification *)n {
+    [self refresh];
+}
 
 - (void)refresh {
-    _cats = [[RSDataStore sharedStore] categories];
+    [_cats release];
+    _cats = [[[RSDataStore sharedStore] categories] retain];
     [_table reloadData];
 }
 
@@ -51,6 +57,7 @@
         badge.layer.cornerRadius = 6.0;
         badge.clipsToBounds = YES;
         [cell.contentView addSubview:badge];
+        [badge release];
 
         UILabel *letter = [[UILabel alloc] initWithFrame:CGRectMake(14, 12, 24, 24)];
         letter.tag = 10;
@@ -59,6 +66,7 @@
         letter.font = [UIFont boldSystemFontOfSize:14];
         letter.backgroundColor = [UIColor clearColor];
         [cell.contentView addSubview:letter];
+        [letter release];
     }
 
     NSString *cat = [_cats objectAtIndex:ip.row];
@@ -73,9 +81,12 @@
     [tv deselectRowAtIndexPath:ip animated:YES];
     RSAppListVC *list = [[RSAppListVC alloc] initWithCategory:[_cats objectAtIndex:ip.row]];
     [self.navigationController pushViewController:list animated:YES];
+    [list release];
 }
 
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_cats release];
     [super dealloc];
 }
 

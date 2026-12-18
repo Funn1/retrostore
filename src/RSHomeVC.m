@@ -25,10 +25,12 @@
     _slider.delegate = self;
     _slider.tag = 100;
     [self.view addSubview:_slider];
+    [_slider release];
 
     _dots = [[UIPageControl alloc] initWithFrame:CGRectMake(0, 182, w, 20)];
     _dots.currentPageIndicatorTintColor = [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
     [self.view addSubview:_dots];
+    [_dots release];
 
     // Таблица начинается ПОД слайдером
     CGFloat topOffset = 210.0;
@@ -37,6 +39,7 @@
     _table.dataSource = self;
     _table.separatorColor = [UIColor colorWithRed:0.88 green:0.89 blue:0.91 alpha:1.0];
     [self.view addSubview:_table];
+    [_table release];
 
     _empty = [[UILabel alloc] initWithFrame:CGRectMake(0, topOffset, w, 60)];
     _empty.text = @"Загрузка каталога…";
@@ -44,20 +47,36 @@
     _empty.textColor = [UIColor grayColor];
     _empty.hidden = YES;
     [self.view addSubview:_empty];
+    [_empty release];
 
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(sliderTapped:)];
     [_slider addGestureRecognizer:tap];
+    [tap release];
 
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(catalogUpdated:) name:RSCatalogUpdatedNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(catalogUpdated:)
+                                                 name:RSCatalogUpdatedNotification
+                                               object:nil];
     [self refresh];
 }
 
-- (void)catalogUpdated:(NSNotification *)n { [self refresh]; }
+- (void)catalogUpdated:(NSNotification *)n {
+    [self refresh];
+}
 
 - (void)refresh {
     RSDataStore *store = [RSDataStore sharedStore];
-    _featured = [store featuredApps];
-    _list = [store allApps];
+
+    [_timer invalidate];
+    [_timer release];
+    _timer = nil;
+
+    [_featured release];
+    _featured = [[store featuredApps] retain];
+
+    [_list release];
+    _list = [[store allApps] retain];
+
     _empty.hidden = _list.count > 0;
 
     CGFloat w = self.view.bounds.size.width;
@@ -81,6 +100,7 @@
         icon.clipsToBounds = YES;
         [self loadImage:[app objectForKey:@"icon"] intoView:icon];
         [slide addSubview:icon];
+        [icon release];
 
         UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(16, 48, w - 120, 24)];
         name.text = [app objectForKey:@"name"];
@@ -88,6 +108,7 @@
         name.textColor = [UIColor whiteColor];
         name.backgroundColor = [UIColor clearColor];
         [slide addSubview:name];
+        [name release];
 
         UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 74, w - 120, 18)];
         sub.text = [NSString stringWithFormat:@"%@ · %@", [app objectForKey:@"category"], [app objectForKey:@"size"]];
@@ -95,17 +116,22 @@
         sub.textColor = [UIColor colorWithWhite:0.9 alpha:1.0];
         sub.backgroundColor = [UIColor clearColor];
         [slide addSubview:sub];
+        [sub release];
 
         [_slider addSubview:slide];
+        [slide release];
     }
 
     _dots.numberOfPages = _featured.count;
     _dots.currentPage = 0;
     [_table reloadData];
 
-    [_timer invalidate];
     if (_featured.count > 1) {
-        _timer = [NSTimer scheduledTimerWithTimeInterval:4.0 target:self selector:@selector(autoScroll) userInfo:nil repeats:YES];
+        _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
+                                                   target:self
+                                                 selector:@selector(autoScroll)
+                                                 userInfo:nil
+                                                  repeats:YES] retain];
     }
 }
 
@@ -123,6 +149,7 @@
     NSDictionary *app = [_featured objectAtIndex:page];
     RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
     [self.navigationController pushViewController:detail animated:YES];
+    [detail release];
 }
 
 - (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
@@ -161,23 +188,27 @@
         icon.layer.cornerRadius = 11.0;
         icon.clipsToBounds = YES;
         [cell.contentView addSubview:icon];
+        [icon release];
 
         UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(76, 14, 150, 20)];
         name.tag = 2;
         name.font = [UIFont boldSystemFontOfSize:16];
         [cell.contentView addSubview:name];
+        [name release];
 
         UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(76, 36, 150, 16)];
         meta.tag = 3;
         meta.font = [UIFont systemFontOfSize:12];
         meta.textColor = [UIColor grayColor];
         [cell.contentView addSubview:meta];
+        [meta release];
 
         UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(76, 54, 150, 14)];
         cat.tag = 4;
         cat.font = [UIFont systemFontOfSize:12];
         cat.textColor = [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
         [cell.contentView addSubview:cat];
+        [cat release];
 
         UIButton *btn = [UIButton buttonWithType:UIButtonTypeRoundedRect];
         btn.frame = CGRectMake(cell.contentView.bounds.size.width - 92, 20, 80, 32);
@@ -211,10 +242,12 @@
     NSDictionary *app = [_list objectAtIndex:btn.tag - 500];
     RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
     [self.navigationController pushViewController:detail animated:YES];
+    [detail release];
 }
 
 - (void)dealloc {
     [_timer invalidate];
+    [_timer release];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [super dealloc];
 }
