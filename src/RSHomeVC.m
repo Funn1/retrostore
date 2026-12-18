@@ -17,6 +17,13 @@
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
 
+    UIBarButtonItem *dots = [[UIBarButtonItem alloc] initWithTitle:@"•••"
+                                                              style:UIBarButtonItemStylePlain
+                                                             target:self
+                                                             action:@selector(showAbout)];
+    self.navigationItem.rightBarButtonItem = dots;
+    [dots release];
+
     CGFloat w = self.view.bounds.size.width;
 
     _table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
@@ -195,7 +202,8 @@
     if (cell == nil) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:id_];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.backgroundColor = [UIColor whiteColor];
+        cell.backgroundColor = [UIColor clearColor];
+        cell.backgroundView = nil;
 
         UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(12, 12, 52, 52)];
         icon.tag = 1;
@@ -207,6 +215,7 @@
         UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(76, 14, 150, 20)];
         name.tag = 2;
         name.font = [UIFont boldSystemFontOfSize:16];
+        name.backgroundColor = [UIColor clearColor];
         [cell.contentView addSubview:name];
         [name release];
 
@@ -214,6 +223,7 @@
         meta.tag = 3;
         meta.font = [UIFont systemFontOfSize:12];
         meta.textColor = [UIColor grayColor];
+        meta.backgroundColor = [UIColor clearColor];
         [cell.contentView addSubview:meta];
         [meta release];
 
@@ -221,6 +231,7 @@
         cat.tag = 4;
         cat.font = [UIFont systemFontOfSize:12];
         cat.textColor = [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
+        cat.backgroundColor = [UIColor clearColor];
         [cell.contentView addSubview:cat];
         [cat release];
 
@@ -232,6 +243,8 @@
         [btn setTitle:@"ОТКРЫТЬ" forState:UIControlStateNormal];
         [cell.contentView addSubview:btn];
     }
+
+    cell.backgroundColor = [UIColor clearColor];
 
     NSDictionary *app = [_list objectAtIndex:ip.row];
     UIImageView *icon = (UIImageView *)[cell viewWithTag:1];
@@ -257,6 +270,16 @@
     RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
     [self.navigationController pushViewController:detail animated:YES];
     [detail release];
+}
+
+- (void)showAbout {
+    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"RetroStore"
+                                                    message:@"Автор: Funn1_4pda\nMail: funn68@gmail.com\nGitHub: retrostore"
+                                                   delegate:nil
+                                          cancelButtonTitle:@"Закрыть"
+                                          otherButtonTitles:nil];
+    [alert show];
+    [alert release];
 }
 
 - (void)dealloc {
