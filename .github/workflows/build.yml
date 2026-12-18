@@ -50,16 +50,18 @@ jobs:
           mkdir -p ~/theos/toolchain/linux/iphone
           cp -a "$SRC"/. ~/theos/toolchain/linux/iphone/
           ~/theos/toolchain/linux/iphone/bin/clang --version
+          
+      - name: Заглушка liblaunch.dylib
+        run: |
+          TC=~/theos/toolchain/linux/iphone
+          SDK=~/theos/sdks/iPhoneOS9.3.sdk
           echo "static int stub;" > /tmp/stub.c
-          ~/theos/toolchain/linux/iphone/bin/clang \
-            -target armv7-apple-ios6.0 -arch armv7 \
-            -nostdlib -dynamiclib \
-            -Wl,-install_name,/usr/lib/system/liblaunch.dylib \
-            /tmp/stub.c \
-            -o ~/theos/sdks/iPhoneOS9.3.sdk/usr/lib/system/liblaunch.dylib
-          ls -la ~/theos/sdks/iPhoneOS9.3.sdk/usr/lib/system/liblaunch.dylib
-
-
+          $TC/bin/clang -target armv7-apple-ios6.0 -fno-builtin -c /tmp/stub.c -o /tmp/stub.o
+          $TC/bin/ld -arch armv7 -dylib -ios_version_min 6.0 \
+            -install_name /usr/lib/system/liblaunch.dylib \
+            /tmp/stub.o -o $SDK/usr/lib/system/liblaunch.dylib
+          ls -la $SDK/usr/lib/system/liblaunch.dylib
+    
       - name: Сборка
         run: make package FINALPACKAGE=1
 
