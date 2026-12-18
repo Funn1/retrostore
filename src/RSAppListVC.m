@@ -29,6 +29,7 @@ static UIImage *RSListCachedImage(NSString *urlString) {
     NSString *_category;
     NSArray *_apps;
     UITableView *_table;
+    NSMutableDictionary *_pendingIcons; // иконка -> какой URL она ждёт
 }
 
 - (id)initWithCategory:(NSString *)category {
@@ -44,12 +45,15 @@ static UIImage *RSListCachedImage(NSString *urlString) {
     [_category release];
     [_apps release];
     [_table release];
+    [_pendingIcons release];
     [super dealloc];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
+
+    _pendingIcons = [[NSMutableDictionary alloc] init];
 
     [_apps release];
     _apps = [[[RSDataStore sharedStore] appsForCategory:_category] retain];
@@ -117,9 +121,9 @@ static UIImage *RSListCachedImage(NSString *urlString) {
     [cell.contentView addSubview:card];
     [card release];
 
-    // Картинка во всю карточку
+    // Картинка во всю карточку; тег постоянный для колонки — его никогда не меняем
     UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 145, 100)];
-    icon.tag = 1;
+    icon.tag = 101 + col;
     icon.contentMode = UIViewContentModeScaleAspectFill;
     icon.clipsToBounds = YES;
     icon.backgroundColor = [UIColor colorWithWhite:0.88 alpha:1.0];
@@ -171,7 +175,7 @@ static UIImage *RSListCachedImage(NSString *urlString) {
 }
 
 - (void)fillCard:(UIView *)card col:(int)col withApp:(NSDictionary *)app index:(int)index {
-    UIImageView *icon = (UIImageView *)[card viewWithTag:1];
+    UIImageView *icon = (UIImageView *)[card viewWithTag:101 + col];
     UILabel *letter = (UILabel *)[card viewWithTag:4];
     UILabel *name = (UILabel *)[card viewWithTag:2];
     UILabel *meta = (UILabel *)[card viewWithTag:3];
@@ -180,27 +184,27 @@ static UIImage *RSListCachedImage(NSString *urlString) {
     meta.text = [NSString stringWithFormat:@"%@ · %@",
                  [app objectForKey:@"category"], [app objectForKey:@"size"]];
 
-    // Заглушка с первой буквой названия
+    // Заглушка с первой буквой названия — видна, пока нет картинки
     NSString *n = [app objectForKey:@"name"];
     letter.text = (n.length > 0) ? [[n substringToIndex:1] uppercaseString] : @"?";
     letter.hidden = NO;
     icon.image = nil;
-    icon.tag = 5000 + index; // метка «для какого приложения эта иконка»
 
     NSString *iconURL = [app objectForKey:@"icon"];
     if (iconURL && iconURL.length > 5) {
-        UIImageView *capturedIcon = icon;
-        UIView *capturedCard = card;
+        NSValue *key = [NSValue valueWithNonretainedObject:icon];
+        [_pendingIcons setObject:iconURL forKey:key];
+
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             UIImage *img = RSListCachedImage(iconURL);
             if (!img) return;
             dispatch_async(dispatch_get_main_queue(), ^{
-                // Ставим картинку только если карточка всё ещё показывает это приложение
-                if ((int)capturedIcon.tag - 5000 == index) {
-                    capturedIcon.image = img;
-                    UILabel *l = (UILabel *)[capturedCard viewWithTag:4];
-                    if (l) l.hidden = YES;
-                }
+                // Ставим картинку только если эта иконка всё ещё ждёт этот URL
+                NSString *want = [_pendingIcons objectForKey:key];
+                if (!want || ![want isEqualToString:iconURL]) return;
+                [_pendingIcons removeObjectForKey:key];
+                icon.image = img;
+                letter.hidden = YES;
             });
         });
     }
