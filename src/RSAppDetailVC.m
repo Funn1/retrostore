@@ -290,12 +290,44 @@
     [viewer release];
 }
 
+// Превращает обычные ссылки на файлы в прямые (где умеем)
+- (NSString *)directURLFromString:(NSString *)s {
+    if (!s) return s;
+
+    // Google Drive: .../file/d/ID/view?usp=... -> uc?export=download&confirm=t&id=ID
+    NSRange marker = [s rangeOfString:@"/file/d/"];
+    if (marker.location != NSNotFound) {
+        NSString *tail = [s substringFromIndex:NSMaxRange(marker)];
+        NSRange slash = [tail rangeOfString:@"/"];
+        NSString *fileId = (slash.location != NSNotFound)
+            ? [tail substringToIndex:slash.location]
+            : tail;
+        if (fileId.length > 10) {
+            return [NSString stringWithFormat:
+                    @"https://drive.google.com/uc?export=download&confirm=t&id=%@",
+                    fileId];
+        }
+    }
+
+    // Яндекс.Диск: ссылка на публичную папку/файл -> прямое скачивание
+    if ([s hasPrefix:@"https://yadi.sk/"] || [s hasPrefix:@"https://disk.yandex."]) {
+        NSString *direct = [NSString stringWithFormat:
+                            @"https://downloader.disk.yandex.ru/preview/api/disk/public.1/download?url=%@",
+                            [s stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]];
+        return direct;
+    }
+
+    return s;
+}
+
+
 #pragma mark - Скачивание пакета
 
 - (void)downloadTapped {
     NSString *urlString = [_app objectForKey:@"url"];
     if (!urlString || urlString.length < 5) {
         UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Нет ссылки"
+		urlString = [self directURLFromString:urlString];
                                                         message:@"Для этого приложения пока не задана ссылка на загрузку."
                                                        delegate:nil
                                               cancelButtonTitle:@"Ок"
