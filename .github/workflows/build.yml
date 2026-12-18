@@ -61,6 +61,12 @@ jobs:
             -install_name /usr/lib/system/liblaunch.dylib \
             /tmp/stub.o -o $SDK/usr/lib/system/liblaunch.dylib
           ls -la $SDK/usr/lib/system/liblaunch.dylib
+          
+      - name: Проверка бандла
+        run: |
+          test -f RetroStore.plist || { echo "ОШИБКА: RetroStore.plist не найден в корне"; exit 1; }
+          test -f Resources/Icon.png || { echo "ОШИБКА: нет Resources/Icon.png"; exit 1; }
+    
     
       - name: Сборка
         run: make package FINALPACKAGE=1
