@@ -30,6 +30,8 @@ jobs:
 
       - name: Сборка
         run: make package FINALPACKAGE=1
+        working-directory: ${{ github.workspace }}
+
 
       - name: Упаковать в IPA
         run: |
