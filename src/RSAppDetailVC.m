@@ -296,7 +296,7 @@
 - (NSString *)directURLFromString:(NSString *)s {
     if (!s) return s;
 
-    // Google Drive: .../file/d/ID/view?usp=... -> uc?export=download&confirm=t&id=ID
+    // Google Drive: .../file/d/ID/view?usp=... -> прямая выдача файла с подтверждением
     NSRange marker = [s rangeOfString:@"/file/d/"];
     if (marker.location != NSNotFound) {
         NSString *tail = [s substringFromIndex:NSMaxRange(marker)];
@@ -306,7 +306,7 @@
             : tail;
         if (fileId.length > 10) {
             return [NSString stringWithFormat:
-                    @"https://drive.google.com/uc?export=download&confirm=t&id=%@",
+                    @"https://drive.usercontent.google.com/download?id=%@&export=download&confirm=t",
                     fileId];
         }
     }
