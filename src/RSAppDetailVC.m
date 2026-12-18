@@ -4,6 +4,9 @@
 #import <objc/runtime.h>
 #import <dlfcn.h>
 
+@interface RSAppDetailVC () <UIAlertViewDelegate>
+@end
+
 // Создаёт NSURLRequest в рантайме: на iOS 6 класс живёт в Foundation,
 // а новый SDK линкует его к CFNetwork — прямой вызов валил загрузчик
 static id RSURLRequestWithURL(NSURL *url) {
@@ -15,10 +18,6 @@ static id RSURLRequestWithURL(NSURL *url) {
     if (!c) return nil;
     return ((id(*)(id, SEL, id))objc_msgSend)(c, @selector(requestWithURL:), url);
 }
-
-
-@interface RSAppDetailVC () <UIAlertViewDelegate>
-@end
 
 #pragma mark - Полноэкранный просмотр скриншота
 
@@ -107,7 +106,6 @@ static id RSURLRequestWithURL(NSURL *url) {
     [_progressAlert release];
     [_installAlert release];
     [_dlData release];
-    [_dlConn release];
     [_dlPath release];
     [_dlExt release];
     [super dealloc];
@@ -425,8 +423,6 @@ static id RSURLRequestWithURL(NSURL *url) {
     _dlData = [[NSMutableData data] retain];
     _dlExpected = 0;
 
-    // Загрузка через NSURLConnection, найденный в рантайме:
-    // даёт реальный прогресс и не зависит от того, каким SDK собран бинарник
     [self startDownloadWithURL:url];
 }
 
@@ -462,6 +458,13 @@ static id RSURLRequestWithURL(NSURL *url) {
     _dlConn = conn;
 }
 
+- (void)cancelConnection {
+    if (_dlConn) {
+        ((void(*)(id, SEL))objc_msgSend)(_dlConn, @selector(cancel));
+        [_dlConn release];
+        _dlConn = nil;
+    }
+}
 
 // Запасной путь без прогресса: если NSURLConnection найти не удалось
 - (void)fallbackDownload:(NSURL *)url {
