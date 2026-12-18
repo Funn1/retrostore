@@ -25,7 +25,10 @@ jobs:
         run: |
           git clone --recursive --depth 1 --shallow-submodules https://github.com/theos/theos.git ~/theos
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
-          [ -d ~/theos/sdks ] || git clone --depth 1 https://github.com/theos/sdks.git ~/theos/sdks
+          if [ -z "$(ls -A ~/theos/sdks 2>/dev/null)" ]; then
+            git clone --depth 1 https://github.com/theos/sdks.git ~/theos/sdks
+          fi
+
 
 
       - name: Сборка
