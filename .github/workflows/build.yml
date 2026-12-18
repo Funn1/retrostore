@@ -55,7 +55,7 @@ jobs:
         run: |
           TC=~/theos/toolchain/linux/iphone
           SDK=~/theos/sdks/iPhoneOS9.3.sdk
-          echo "static int stub;" > /tmp/stub.c
+          printf 'void _RSLiblaunchStub(void) {}\n' > /tmp/stub.c
           $TC/bin/clang -target armv7-apple-ios6.0 -fno-builtin -c /tmp/stub.c -o /tmp/stub.o
           $TC/bin/ld -arch armv7 -dylib -ios_version_min 6.0 \
             -install_name /usr/lib/system/liblaunch.dylib \
