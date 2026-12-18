@@ -77,7 +77,15 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 }
 
 - (NSArray *)categoryNames {
-    return [NSArray arrayWithObjects:@"Игры", @"Приложения", @"Утилиты", @"Твики", @"Обои", nil];
+    // Базовый список + все категории, которые реально встречаются в каталоге
+    NSArray *fixed = [NSArray arrayWithObjects:
+                      @"Игры", @"Приложения", @"Утилиты", @"Твики", @"Обои", nil];
+    NSMutableArray *res = [NSMutableArray arrayWithArray:fixed];
+    for (NSDictionary *a in _apps) {
+        NSString *c = [a objectForKey:@"category"];
+        if (c && c.length > 0 && ![res containsObject:c]) [res addObject:c];
+    }
+    return res;
 }
 
 - (NSArray *)categories {
