@@ -62,6 +62,7 @@
 @implementation RSAppDetailVC {
     NSDictionary *_app;
     NSArray *_shots;
+    UIAlertView *_progressAlert;
 }
 
 - (id)initWithApp:(NSDictionary *)app {
@@ -247,9 +248,11 @@
     [viewer release];
 }
 
+#pragma mark - Скачивание пакета
+
 - (void)downloadTapped {
-    NSString *url = [_app objectForKey:@"url"];
-    if (!url || url.length < 5) {
+    NSString *urlString = [_app objectForKey:@"url"];
+    if (!urlString || urlString.length < 5) {
         UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Нет ссылки"
                                                         message:@"Для этого приложения пока не задана ссылка на загрузку."
                                                        delegate:nil
@@ -259,7 +262,75 @@
         [alert release];
         return;
     }
-    [[UIApplication sharedApplication] openURL:[NSURL URLWithString:url]];
+
+    // Папка загрузок (создаём всю цепочку, если её нет)
+    NSString *dir = @"/var/mobile/Media/Downloads/RetroStore";
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm fileExistsAtPath:dir]) {
+        [fm createDirectoryAtPath:dir
+           withIntermediateDirectories:YES
+                            attributes:nil
+                                 error:nil];
+    }
+
+    // Имя файла: Название_версия.расширение
+    NSString *safeName = [[[_app objectForKey:@"name"]
+        stringByReplacingOccurrencesOfString:@"/" withString:@"_"]
+        stringByReplacingOccurrencesOfString:@"\\" withString:@"_"];
+    NSString *ext = [urlString pathExtension];
+    if (ext.length == 0) ext = @"ipa";
+    NSString *ver = [_app objectForKey:@"version"];
+    NSString *fileName = (ver && ver.length > 0)
+        ? [NSString stringWithFormat:@"%@_%@.%@", safeName, ver, ext]
+        : [NSString stringWithFormat:@"%@.%@", safeName, ext];
+
+    NSString *path = [dir stringByAppendingPathComponent:fileName];
+    NSURL *url = [NSURL URLWithString:urlString];
+
+    // Индикатор «Скачивание…»
+    UIAlertView *progress = [[UIAlertView alloc] initWithTitle:@"Скачивание…"
+                                                       message:nil
+                                                      delegate:nil
+                                             cancelButtonTitle:nil
+                                             otherButtonTitles:nil];
+    [progress show];
+    UIActivityIndicatorView *spin = [[UIActivityIndicatorView alloc]
+        initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    spin.frame = CGRectMake((progress.bounds.size.width - 37) / 2, 45, 37, 37);
+    [spin startAnimating];
+    [progress addSubview:spin];
+    [spin release];
+    _progressAlert = progress; // ivar удерживает диалог, пока идёт загрузка
+
+    // Скачивание в фоне, чтобы не подвесить интерфейс
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSData *data = [NSData dataWithContentsOfURL:url];
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [_progressAlert dismissWithClickedButtonIndex:0 animated:YES];
+
+            NSString *message;
+            if (data && data.length > 0 && [data writeToFile:path atomically:YES]) {
+                message = [NSString stringWithFormat:@"Готово!\nФайл сохранён:\n%@", fileName];
+            } else {
+                message = @"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова.";
+            }
+            [_progressAlert release];
+            _progressAlert = nil;
+
+            // Результат показываем чуть позже, чтобы алерты не наехали друг на друга
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.4 * NSEC_PER_SEC),
+                           dispatch_get_main_queue(), ^{
+                UIAlertView *done = [[UIAlertView alloc] initWithTitle:@"RetroStore"
+                                                               message:message
+                                                              delegate:nil
+                                                     cancelButtonTitle:@"Ок"
+                                                     otherButtonTitles:nil];
+                [done show];
+                [done release];
+            });
+        });
+    });
 }
 
 @end
