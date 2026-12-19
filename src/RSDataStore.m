@@ -12,7 +12,7 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 #define CATALOG_DATA @"/var/mobile/Library/RetroStore/catalog.json"
 
 // Журнал загрузки: видно каждый адрес, код ответа и ошибку
-#define CATALOG_LOG @"/var/mobile/Media/Downloads/RetroStore/catalog.log"
+#define CATALOG_LOG "/var/mobile/Media/Downloads/RetroStore/catalog.log"
 
 static void alog(NSString *line) {
     FILE *f = fopen(CATALOG_LOG, "a");
