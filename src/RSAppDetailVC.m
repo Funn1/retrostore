@@ -204,7 +204,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     [header release];
 
     if (modern) {
-        // iOS 27: плоская белая шапка вместо градиента
+        // Flat: плоская белая шапка вместо градиента
         header.backgroundColor = [UIColor whiteColor];
     } else {
         CAGradientLayer *grad = [CAGradientLayer layer];
@@ -216,7 +216,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     }
 
     UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(20, 32, 80, 80)];
-    icon.layer.cornerRadius = modern ? 22.0 : 16.0; // в новой теме — сильнее скругление
+    icon.layer.cornerRadius = modern ? 22.0 : 16.0; // в Flat — сильнее скругление
     icon.clipsToBounds = YES;
     icon.backgroundColor = [UIColor colorWithWhite:0.85 alpha:1.0];
     NSString *iconUrl = [_app objectForKey:@"icon"];
@@ -257,7 +257,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     [self.view addSubview:cat];
     [cat release];
 
-    // Кнопка: компактная, в новой теме — плоская синяя
+    // Кнопка: в Flat — плоская, цвета акцента
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeRoundedRect];
     btn.frame = CGRectMake(114, 116, 150, 34);
     btn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
@@ -452,7 +452,20 @@ static id RSURLRequestWithURL(NSURL *url) {
     return s;
 }
 
-#pragma mark - Скачивание пакета (один кружок, потом автоустановка)
+// Формат пакета: сначала поле type из каталога, затем расширение ссылки, затем ipa
+- (NSString *)packageExtension {
+    NSString *t = [_app objectForKey:@"type"];
+    if (t && ([t caseInsensitiveCompare:@"ipa"] == NSOrderedSame ||
+              [t caseInsensitiveCompare:@"deb"] == NSOrderedSame)) {
+        return [t lowercaseString];
+    }
+    NSString *urlString = [_app objectForKey:@"url"];
+    NSString *ext = [urlString pathExtension];
+    if (ext.length > 0 && ext.length < 5) return [ext lowercaseString];
+    return @"ipa";
+}
+
+#pragma mark - Скачивание пакета (один кружок, потом окно «Установить / Отмена»)
 
 - (void)showDownloadOverlay {
     // На случай повторного вызова: старое затемнение убираем, чтобы кружок был один
@@ -520,8 +533,10 @@ static id RSURLRequestWithURL(NSURL *url) {
         stringByReplacingOccurrencesOfString:@"\\" withString:@"_"]
         stringByReplacingOccurrencesOfString:@"'" withString:@"_"]
         stringByReplacingOccurrencesOfString:@"\"" withString:@"_"];
-    NSString *ext = [urlString pathExtension];
-    if (ext.length == 0) ext = @"ipa";
+
+    // Расширение берём из поля type каталога: у облачных ссылок его из URL не достать
+    NSString *ext = [self packageExtension];
+
     NSString *ver = [_app objectForKey:@"version"];
     NSString *fileName = (ver && ver.length > 0)
         ? [NSString stringWithFormat:@"%@_%@.%@", safeName, ver, ext]
@@ -551,7 +566,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     _dlExpected = 0;
     _dlReceived = 0;
 
-    // Один кружок с процентами — как в App Store
+    // Один кружок с процентами — как в App Store; загрузка начинается сразу
     [self showDownloadOverlay];
 
     NSURL *url = [NSURL URLWithString:urlString];
@@ -668,19 +683,21 @@ static id RSURLRequestWithURL(NSURL *url) {
         NSFileHandle *rh = [NSFileHandle fileHandleForReadingAtPath:_dlPath];
         NSData *head = [rh readDataOfLength:8];
         [rh closeFile];
-        if ([_dlExt caseInsensitiveCompare:@"ipa"] == NSOrderedSame) {
-            const char *b = (const char *)[head bytes];
-            looksOK = (b && b[0] == 'P' && b[1] == 'K');
-        } else {
-            NSData *sig = [NSData dataWithBytes:"!<arch>" length:7];
-            looksOK = [[head subdataWithRange:NSMakeRange(0, 7)] isEqualToData:sig];
+        if (head.length >= 7) {
+            if ([_dlExt caseInsensitiveCompare:@"ipa"] == NSOrderedSame) {
+                const char *b = (const char *)[head bytes];
+                looksOK = (b && b[0] == 'P' && b[1] == 'K');
+            } else {
+                NSData *sig = [NSData dataWithBytes:"!<arch>" length:7];
+                looksOK = [[head subdataWithRange:NSMakeRange(0, 7)] isEqualToData:sig];
+            }
         }
     }
 
     if (looksOK) {
-        // Кружок долетел до конца — установка начинается сама
+        // Файл скачан и похож на пакет — спрашиваем подтверждение установки
         [self removeDownloadOverlay];
-        [self installPackage];
+        [self showInstallConfirm];
     } else if (sz > 0) {
         [self removeDownloadOverlay];
         [self showDelayedAlertWithTitle:@"Ошибка"
@@ -716,9 +733,35 @@ static id RSURLRequestWithURL(NSURL *url) {
     });
 }
 
-#pragma mark - Установка скачанного пакета
+#pragma mark - Окно «Установить / Отмена»
+
+- (void)showInstallConfirm {
+    UIAlertView *al = [[UIAlertView alloc] initWithTitle:@"Установить приложение?"
+                                                 message:[NSString stringWithFormat:@"%@\nВерсия %@ · %@",
+                                                          [_app objectForKey:@"name"],
+                                                          [_app objectForKey:@"version"],
+                                                          [_app objectForKey:@"size"]]
+                                                delegate:self
+                                       cancelButtonTitle:@"Отмена"
+                                       otherButtonTitles:@"Установить", nil];
+    al.tag = 2;
+    [al show];
+    [al release];
+}
 
 - (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
+    if (alertView.tag == 2) {
+        if (buttonIndex == 1) {
+            [self installPackage];
+        } else {
+            // Отмена: убираем скачанный файл, чтобы не занимал место
+            if (_dlPath) {
+                [[NSFileManager defaultManager] removeItemAtPath:_dlPath error:nil];
+            }
+        }
+        return;
+    }
+
     if (alertView.tag == 1) {
         // Диалог «Перезагрузить / Позже»
         if (buttonIndex == 0) {
@@ -728,6 +771,8 @@ static id RSURLRequestWithURL(NSURL *url) {
         }
     }
 }
+
+#pragma mark - Установка скачанного пакета
 
 - (void)installPackage {
     NSString *path = _dlPath;
@@ -779,6 +824,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     }
 
     // Диалог «Установка…» со спиннером
+    // Владение берём на себя: alloc уже дал +1, дополнительный release убивал бы объект
     UIAlertView *inst = [[UIAlertView alloc] initWithTitle:@"Установка…"
                                                    message:@"Это может занять минуту"
                                                   delegate:nil
@@ -792,7 +838,6 @@ static id RSURLRequestWithURL(NSURL *url) {
     [inst addSubview:spin];
     [spin release];
     _installAlert = inst;
-    [inst release];
 
     // Установка в фоне
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{

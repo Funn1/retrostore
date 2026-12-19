@@ -1,14 +1,12 @@
 #import "RSThemePickerVC.h"
 #import "RSTheme.h"
 
-// Экран выбора темы: две строки, у активной — галочка и синий цвет
+// Экран выбора темы: список берётся из RSTheme, у активной — галочка
 @interface RSThemePickerVC () <UITableViewDelegate, UITableViewDataSource>
 @end
 
 @implementation RSThemePickerVC {
     UITableView *_table;
-    NSArray *_titles;
-    NSArray *_subs;
 }
 
 - (id)init {
@@ -21,8 +19,6 @@
 
 - (void)dealloc {
     [_table release];
-    [_titles release];
-    [_subs release];
     [super dealloc];
 }
 
@@ -36,18 +32,6 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-
-    [_titles release];
-    _titles = [[NSArray arrayWithObjects:
-                @"iOS 6 — классика",
-                @"Flat — плоская",
-                nil] retain];
-
-    [_subs release];
-    _subs = [[NSArray arrayWithObjects:
-              @"Стиль iOS 6: градиенты, сталь, привычный вид",
-              @"Плоские цвета и чистые линии без градиентов",
-              nil] retain];
 
     _table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStyleGrouped];
     _table.delegate = self;
@@ -75,11 +59,11 @@
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
-    return @"Полный вид новой темы (шапки, иконки) включится после перезапуска RetroStore.";
+    return @"Тема применяется сразу: фон, шапки и иконки обновляются без перезапуска.";
 }
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    return _titles.count;
+    return [RSTheme themeCount];
 }
 
 - (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
@@ -93,20 +77,45 @@
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:id_];
         cell.selectionStyle = UITableViewCellSelectionStyleGray;
         cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
+
+        // Цветной образец темы
+        UIView *swatch = [[UIView alloc] initWithFrame:CGRectMake(10, 12, 28, 28)];
+        swatch.tag = 10;
+        swatch.layer.cornerRadius = 7.0;
+        swatch.layer.masksToBounds = YES;
+        swatch.layer.borderColor = [[UIColor colorWithWhite:0.78 alpha:1.0] CGColor];
+        swatch.layer.borderWidth = 1.0;
+        [cell.contentView addSubview:swatch];
+        [swatch release];
     }
 
-    BOOL selected = ((NSInteger)[RSTheme current] == ip.row);
+    BOOL selected = ([RSTheme current] == ip.row);
 
-    cell.backgroundColor = [UIColor whiteColor];
-    cell.textLabel.text = [_titles objectAtIndex:ip.row];
+    cell.backgroundColor = [RSTheme pageBackground];
+    cell.textLabel.text = [RSTheme themeNameAtIndex:ip.row];
     cell.textLabel.font = selected
         ? [UIFont boldSystemFontOfSize:17]
         : [UIFont systemFontOfSize:17];
     cell.textLabel.textColor = selected
         ? [RSTheme accentColor]
         : [RSTheme primaryText];
-    cell.detailTextLabel.text = [_subs objectAtIndex:ip.row];
+
+    // Краткое описание темы
+    NSString *sub = nil;
+    switch (ip.row) {
+        case RSThemeKindClassic:  sub = @"Градиенты и сталь iOS 6";      break;
+        case RSThemeKindFlat:     sub = @"Плоский голубой";              break;
+        case RSThemeKindMint:     sub = @"Светлая мятная";               break;
+        case RSThemeKindLavender: sub = @"Сиреневые тона";               break;
+        case RSThemeKindGarnet:   sub = @"Тёмно-красный акцент";         break;
+        default:                  sub = @"";                             break;
+    }
+    cell.detailTextLabel.text = sub;
     cell.detailTextLabel.textColor = [RSTheme secondaryText];
+
+    UIView *swatch = (UIView *)[cell viewWithTag:10];
+    swatch.backgroundColor = [RSTheme accentColorAtIndex:ip.row];
+
     cell.accessoryType = selected
         ? UITableViewCellAccessoryCheckmark
         : UITableViewCellAccessoryNone;
@@ -117,25 +126,15 @@
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
 
-    NSInteger theme = (ip.row == 0) ? RSThemeKindClassic : RSThemeKindFlat;
+    if ([RSTheme current] == ip.row) return; // уже выбрана
 
-    if ([RSTheme current] == theme) return; // уже выбрана
-
-    [RSTheme setCurrent:theme];
+    [RSTheme setCurrent:ip.row];
     [RSTheme applyAppearance];
 
-    // Списки перекрасятся сразу, шапки и иконки — после перезапуска
+    // Перекрашиваем всё сразу: фон, шапки, иконки вкладок и кнопок
     [[NSNotificationCenter defaultCenter] postNotificationName:RSThemeChangedNotification object:nil];
 
     [_table reloadData];
-
-    UIAlertView *al = [[UIAlertView alloc] initWithTitle:@"Тема изменена"
-                                                 message:@"Фон обновится сразу. Полный вид новой темы включится после перезапуска RetroStore."
-                                                delegate:nil
-                                       cancelButtonTitle:@"Ок"
-                                       otherButtonTitles:nil];
-    [al show];
-    [al release];
 }
 
 @end

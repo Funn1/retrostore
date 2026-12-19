@@ -1,5 +1,6 @@
 #import "RSDataStore.h"
 #import "RSInstalled.h"
+#include <string.h>
 
 NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 
@@ -44,6 +45,79 @@ static NSData *RSFetchURL(NSString *urlString) {
     alog([NSString stringWithFormat:@"catalog: ошибка %@ (код %ld)",
           err.localizedDescription ? err.localizedDescription : @"нет описания", (long)err.code]);
     return nil;
+}
+
+// Кодирование для подстановки в адрес (своё, без депрекейшенов)
+static NSString *RSEscape(NSString *s) {
+    static const char *ok = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~";
+    NSMutableString *out = [NSMutableString string];
+    NSData *bytes = [s dataUsingEncoding:NSUTF8StringEncoding];
+    const unsigned char *p = (const unsigned char *)[bytes bytes];
+    NSUInteger n = [bytes length];
+    NSUInteger i;
+    for (i = 0; i < n; i++) {
+        unsigned char c = p[i];
+        if (c < 128 && strchr(ok, c) != NULL) {
+            [out appendFormat:@"%c", c];
+        } else {
+            [out appendFormat:@"%%%02X", c];
+        }
+    }
+    return out;
+}
+
+// АВТОПОДХВАТ ОБЛАКОВ: ссылку «поделиться» превращаем в прямую.
+// Google Drive, Dropbox — полностью автоматически; прочее идёт как есть.
+static NSString *RSNormalizeDownloadURL(NSString *raw) {
+    if (!raw || raw.length == 0) return raw;
+    NSString *u = raw;
+
+    // Google Drive: ссылка «поделиться» вида /file/d/ID/view
+    NSRange fd = [u rangeOfString:@"/file/d/"];
+    if (fd.location != NSNotFound) {
+        NSString *tail = [u substringFromIndex:NSMaxRange(fd)];
+        NSRange slash = [tail rangeOfString:@"/"];
+        NSString *fid = (slash.location != NSNotFound)
+            ? [tail substringToIndex:slash.location] : tail;
+        if (fid.length > 0) {
+            return [NSString stringWithFormat:
+                    @"https://drive.google.com/uc?export=download&confirm=t&id=%@", fid];
+        }
+    }
+
+    // Drive уже прямая, но без confirm=t — дописываем, иначе большие файлы не качаются
+    if ([u hasPrefix:@"https://drive.google.com/uc?"] &&
+        [u rangeOfString:@"confirm="].location == NSNotFound) {
+        return [NSString stringWithFormat:@"%@&confirm=t", u];
+    }
+
+    // Dropbox: dl=0 → dl=1, либо дописываем параметр
+    if ([u hasPrefix:@"https://www.dropbox.com/"] ||
+        [u hasPrefix:@"https://dl.dropboxusercontent.com/"]) {
+        if ([u rangeOfString:@"dl=1"].location != NSNotFound) return u;
+        if ([u rangeOfString:@"dl=0"].location != NSNotFound) {
+            return [u stringByReplacingOccurrencesOfString:@"dl=0" withString:@"dl=1"];
+        }
+        BOOL hasQuery = [u rangeOfString:@"?"].location != NSNotFound;
+        return hasQuery ? [u stringByAppendingString:@"&dl=1"]
+                        : [u stringByAppendingString:@"?dl=1"];
+    }
+
+    return u;
+}
+
+// Прогоняем каталог: каждое url пропускаем через автоподхват
+static NSArray *RSNormalizeApps(NSArray *apps) {
+    NSMutableArray *res = [NSMutableArray array];
+    for (NSDictionary *a in apps) {
+        if (![a isKindOfClass:[NSDictionary class]]) continue;
+        NSMutableDictionary *m = [a mutableCopy];
+        NSString *u = [m objectForKey:@"url"];
+        if (u) [m setObject:RSNormalizeDownloadURL(u) forKey:@"url"];
+        [res addObject:m];
+        [m release];
+    }
+    return res;
 }
 
 @implementation RSDataStore {
@@ -101,7 +175,7 @@ static NSData *RSFetchURL(NSString *urlString) {
     NSArray *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
     if ([parsed isKindOfClass:[NSArray class]] && parsed.count > 0) {
         [_apps release];
-        _apps = [parsed retain];
+        _apps = [RSNormalizeApps(parsed) retain];
     }
 }
 
@@ -167,7 +241,7 @@ static NSData *RSFetchURL(NSString *urlString) {
 
         dispatch_async(dispatch_get_main_queue(), ^{
             [self->_apps release];
-            self->_apps = [parsed retain];
+            self->_apps = [RSNormalizeApps(parsed) retain];
             [[NSNotificationCenter defaultCenter] postNotificationName:RSCatalogUpdatedNotification object:nil];
             [self checkUpdates];
         });
