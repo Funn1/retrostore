@@ -2,6 +2,9 @@
 #import "RSTheme.h"
 
 // Экран «Настройки»: выбор темы оформления
+@interface RSThemeSettingsVC () <UITableViewDelegate, UITableViewDataSource>
+@end
+
 @implementation RSThemeSettingsVC {
     UITableView *_table;
     NSArray *_titles;
