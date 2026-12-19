@@ -4,10 +4,12 @@
 #import "RSThemeSettingsVC.h"
 #import "RSTheme.h"
 
-static UIImage *RSDrawHouseIcon(void) {
+// Иконки вкладок рисуются кодом в цвете активной темы:
+// белые на классической тёмной панели, тёмные на белой в новой теме
+static UIImage *RSDrawHouseIcon(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(30, 30), NO, 0);
     CGContextRef c = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(c, [UIColor blackColor].CGColor);
+    CGContextSetFillColorWithColor(c, color.CGColor);
     CGContextMoveToPoint(c, 15, 3);
     CGContextAddLineToPoint(c, 28, 14);
     CGContextAddLineToPoint(c, 25, 14);
@@ -22,10 +24,10 @@ static UIImage *RSDrawHouseIcon(void) {
     return img;
 }
 
-static UIImage *RSDrawGridIcon(void) {
+static UIImage *RSDrawGridIcon(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(30, 30), NO, 0);
     CGContextRef c = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(c, [UIColor blackColor].CGColor);
+    CGContextSetFillColorWithColor(c, color.CGColor);
     CGContextFillRect(c, CGRectMake(4, 4, 10, 10));
     CGContextFillRect(c, CGRectMake(16, 4, 10, 10));
     CGContextFillRect(c, CGRectMake(4, 16, 10, 10));
@@ -35,12 +37,12 @@ static UIImage *RSDrawGridIcon(void) {
     return img;
 }
 
-static UIImage *RSDrawGearIcon(void) {
+static UIImage *RSDrawGearIcon(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(30, 30), NO, 0);
     CGContextRef c = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(c, [UIColor blackColor].CGColor);
+    CGContextSetFillColorWithColor(c, color.CGColor);
 
-    // Внешний круг шестерёнки с восемью зубьями
+    // Внешние зубья восьмёркой вокруг центра
     int i;
     for (i = 0; i < 8; i++) {
         float a = i * M_PI / 4.0f;
@@ -50,8 +52,7 @@ static UIImage *RSDrawGearIcon(void) {
     }
     CGContextFillEllipseInRect(c, CGRectMake(6, 6, 18, 18));
 
-    // Дырка в центре — рисуем её цветом фона, поверх уже готового круга
-    CGContextSetFillColorWithColor(c, [UIColor clearColor].CGColor);
+    // Дырка в центре — прозрачным поверх уже нарисованного круга
     CGContextSetBlendMode(c, kCGBlendModeClear);
     CGContextFillEllipseInRect(c, CGRectMake(12, 12, 6, 6));
     CGContextSetBlendMode(c, kCGBlendModeNormal);
@@ -61,12 +62,18 @@ static UIImage *RSDrawGearIcon(void) {
     return img;
 }
 
+static UIColor *RSIconColor(void) {
+    return [RSTheme isModern]
+        ? [UIColor colorWithWhite:0.25 alpha:1.0]
+        : [UIColor whiteColor];
+}
+
 @implementation RSAppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
 
-    // Тема применяется до показа окна — навбары и таббар красятся сразу верно
+    // Тема применяется до показа окна — шапки и таббар красятся сразу верно
     [RSTheme applyAppearance];
 
     RSHomeVC *home = [[RSHomeVC alloc] init];
@@ -78,15 +85,15 @@ static UIImage *RSDrawGearIcon(void) {
     RSThemeSettingsVC *settings = [[RSThemeSettingsVC alloc] init];
     settings.title = @"Настройки";
 
-    UITabBarItem *t1 = [[UITabBarItem alloc] initWithTitle:@"Обзор" image:RSDrawHouseIcon() tag:0];
+    UITabBarItem *t1 = [[UITabBarItem alloc] initWithTitle:@"Обзор" image:RSDrawHouseIcon(RSIconColor()) tag:0];
     home.tabBarItem = t1;
     [t1 release];
 
-    UITabBarItem *t2 = [[UITabBarItem alloc] initWithTitle:@"Категории" image:RSDrawGridIcon() tag:1];
+    UITabBarItem *t2 = [[UITabBarItem alloc] initWithTitle:@"Категории" image:RSDrawGridIcon(RSIconColor()) tag:1];
     cats.tabBarItem = t2;
     [t2 release];
 
-    UITabBarItem *t3 = [[UITabBarItem alloc] initWithTitle:@"Настройки" image:RSDrawGearIcon() tag:2];
+    UITabBarItem *t3 = [[UITabBarItem alloc] initWithTitle:@"Настройки" image:RSDrawGearIcon(RSIconColor()) tag:2];
     settings.tabBarItem = t3;
     [t3 release];
 
@@ -102,11 +109,6 @@ static UIImage *RSDrawGearIcon(void) {
 
     self.window.rootViewController = self.tabBar;
     [self.window makeKeyAndVisible];
-
-    // Навбары красим цветом активной темы
-    [self.homeNav.navigationBar setTintColor:[RSTheme navTintColor]];
-    [self.catNav.navigationBar setTintColor:[RSTheme navTintColor]];
-    [self.setNav.navigationBar setTintColor:[RSTheme navTintColor]];
 
     return YES;
 }

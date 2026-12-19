@@ -441,7 +441,7 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
 
 - (void)showAbout {
     UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"RetroStore"
-                                                    message:@"Автор: Funn1_4pda\nMail: funn68@gmail.com\nGitHub: retrostore\nСборка: 15"
+                                                    message:@"Автор: Funn1_4pda\nMail: funn68@gmail.com\nGitHub: retrostore\nСборка: 16"
                                                    delegate:nil
                                           cancelButtonTitle:@"Закрыть"
                                           otherButtonTitles:nil];

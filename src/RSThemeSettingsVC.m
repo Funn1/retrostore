@@ -1,13 +1,13 @@
 #import "RSThemeSettingsVC.h"
 #import "RSTheme.h"
+#import "RSThemePickerVC.h"
 
-// Экран «Настройки»: выбор темы оформления
+// Экран «Настройки»: список пунктов настроек
 @interface RSThemeSettingsVC () <UITableViewDelegate, UITableViewDataSource>
 @end
 
 @implementation RSThemeSettingsVC {
     UITableView *_table;
-    NSArray *_titles;
 }
 
 - (id)init {
@@ -20,7 +20,6 @@
 
 - (void)dealloc {
     [_table release];
-    [_titles release];
     [super dealloc];
 }
 
@@ -35,13 +34,7 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    [_titles release];
-    _titles = [[NSArray arrayWithObjects:
-                @"iOS 6 — классика",
-                @"iOS 27 — современная",
-                nil] retain];
-
-    _table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
+    _table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStyleGrouped];
     _table.delegate = self;
     _table.dataSource = self;
     _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -50,38 +43,47 @@
     [_table release];
 }
 
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    // Обновляем строку «Тема оформления», если тему поменяли в глубине
+    self.view.backgroundColor = [RSTheme pageBackground];
+    _table.backgroundColor = [RSTheme pageBackground];
+    [_table reloadData];
+}
+
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv {
     return 1;
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
-    return @"Тема оформления";
+    return @"Темы";
 }
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    return _titles.count;
+    return 1;
 }
 
 - (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
-    return 52.0;
+    return 48.0;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
-    static NSString *id_ = @"ThemeCell";
+    static NSString *id_ = @"SetCell";
     UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:id_];
     if (cell == nil) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:id_];
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:id_];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     }
 
     cell.backgroundColor = [UIColor whiteColor];
     cell.textLabel.font = [UIFont systemFontOfSize:17];
     cell.textLabel.textColor = [RSTheme primaryText];
-    cell.textLabel.text = [_titles objectAtIndex:ip.row];
+    cell.textLabel.text = @"Тема оформления";
 
-    BOOL selected = ((NSInteger)[RSTheme current] == ip.row);
-    cell.accessoryType = selected
-        ? UITableViewCellAccessoryCheckmark
-        : UITableViewCellAccessoryNone;
+    // Справа — название активной темы, чтобы было видно без захода внутрь
+    cell.detailTextLabel.font = [UIFont systemFontOfSize:15];
+    cell.detailTextLabel.textColor = [RSTheme accentColor];
+    cell.detailTextLabel.text = [RSTheme isModern] ? @"iOS 27" : @"iOS 6";
 
     return cell;
 }
@@ -89,25 +91,9 @@
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
 
-    NSInteger theme = (ip.row == 0) ? RSThemeKindClassic : RSThemeKindModern;
-
-    if ([RSTheme current] == theme) return; // уже выбрана
-
-    [RSTheme setCurrent:theme];
-    [RSTheme applyAppearance];
-
-    // Списки обновят фон сразу, шапки и кнопки — после перезапуска RetroStore
-    [[NSNotificationCenter defaultCenter] postNotificationName:RSThemeChangedNotification object:nil];
-
-    [_table reloadData];
-
-    UIAlertView *al = [[UIAlertView alloc] initWithTitle:@"Тема изменена"
-                                                 message:@"Фон обновится сразу. Полный вид новой темы включится после перезапуска RetroStore."
-                                                delegate:nil
-                                       cancelButtonTitle:@"Ок"
-                                       otherButtonTitles:nil];
-    [al show];
-    [al release];
+    RSThemePickerVC *picker = [[RSThemePickerVC alloc] init];
+    [self.navigationController pushViewController:picker animated:YES];
+    [picker release];
 }
 
 @end
