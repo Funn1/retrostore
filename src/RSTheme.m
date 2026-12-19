@@ -25,22 +25,22 @@ static NSString * const RSThemeKey = @"RSThemeKind";
 
 + (UIColor *)accentColor {
     if ([self isModern]) {
-        // Flat: чистый яркий синий без градиентов
-        return [UIColor colorWithRed:0.13 green:0.55 blue:0.95 alpha:1.0];
+        // Flat: плоский оранжевый акцент — заметно отличается от классики
+        return [UIColor colorWithRed:0.95 green:0.45 blue:0.10 alpha:1.0];
     }
     return [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0]; // классический синий
 }
 
 + (UIColor *)pageBackground {
     if ([self isModern]) {
-        return [UIColor colorWithRed:0.95 green:0.95 blue:0.97 alpha:1.0]; // светло-серый лист
+        return [UIColor colorWithRed:0.95 green:0.95 blue:0.97 alpha:1.0];
     }
     return [UIColor whiteColor];
 }
 
 + (UIColor *)primaryText {
     if ([self isModern]) {
-        return [UIColor colorWithWhite:0.10 alpha:1.0]; // почти чёрный — читается на любом фоне
+        return [UIColor colorWithWhite:0.10 alpha:1.0];
     }
     return [UIColor colorWithWhite:0.3 alpha:1.0];
 }
@@ -66,8 +66,7 @@ static NSString * const RSThemeKey = @"RSThemeKind";
     BOOL flat = [self isModern];
     UIColor *classicBlue = [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
 
-    // Шапки. В Flat — белая полоса (фон задаём картинкой,
-    // тогда оттенок красит только кнопки) и тёмный заголовок.
+    // Шапки. В Flat — белая полоса и тёмный заголовок, оранжевые кнопки
     UINavigationBar *nb = [UINavigationBar appearance];
     if (flat) {
         [nb setBackgroundImage:[self solidImageWithColor:[UIColor whiteColor]]
@@ -85,7 +84,7 @@ static NSString * const RSThemeKey = @"RSThemeKind";
                                     forKey:NSForegroundColorAttributeName]];
     }
 
-    // Нижняя панель. В Flat — белая с плоскими синими иконками.
+    // Нижняя панель. В Flat — белая, выбранная вкладка оранжевая
     UITabBar *tb = [UITabBar appearance];
     if (flat) {
         [tb setBackgroundImage:[self solidImageWithColor:[UIColor whiteColor]]];

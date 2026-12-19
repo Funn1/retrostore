@@ -4,8 +4,7 @@
 #import "RSThemeSettingsVC.h"
 #import "RSTheme.h"
 
-// Иконки вкладок рисуются кодом в цвете активной темы:
-// белые на классической тёмной панели, тёмные на белой в новой теме
+// Иконки вкладок рисуются кодом в цвете активной темы
 static UIImage *RSDrawHouseIcon(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(30, 30), NO, 0);
     CGContextRef c = UIGraphicsGetCurrentContext();
@@ -42,7 +41,6 @@ static UIImage *RSDrawGearIcon(UIColor *color) {
     CGContextRef c = UIGraphicsGetCurrentContext();
     CGContextSetFillColorWithColor(c, color.CGColor);
 
-    // Внешние зубья восьмёркой вокруг центра
     int i;
     for (i = 0; i < 8; i++) {
         float a = i * M_PI / 4.0f;
@@ -52,7 +50,6 @@ static UIImage *RSDrawGearIcon(UIColor *color) {
     }
     CGContextFillEllipseInRect(c, CGRectMake(6, 6, 18, 18));
 
-    // Дырка в центре — прозрачным поверх уже нарисованного круга
     CGContextSetBlendMode(c, kCGBlendModeClear);
     CGContextFillEllipseInRect(c, CGRectMake(12, 12, 6, 6));
     CGContextSetBlendMode(c, kCGBlendModeNormal);
@@ -73,7 +70,6 @@ static UIColor *RSIconColor(void) {
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
 
-    // Тема применяется до показа окна — шапки и таббар красятся сразу верно
     [RSTheme applyAppearance];
 
     RSHomeVC *home = [[RSHomeVC alloc] init];
@@ -84,6 +80,36 @@ static UIColor *RSIconColor(void) {
 
     RSThemeSettingsVC *settings = [[RSThemeSettingsVC alloc] init];
     settings.title = @"Настройки";
+
+    self.homeNav = [[UINavigationController alloc] initWithRootViewController:home];
+    self.catNav  = [[UINavigationController alloc] initWithRootViewController:cats];
+    self.setNav  = [[UINavigationController alloc] initWithRootViewController:settings];
+    [home release];
+    [cats release];
+    [settings release];
+
+    self.tabBar = [[UITabBarController alloc] init];
+    self.tabBar.viewControllers = [NSArray arrayWithObjects:self.homeNav, self.catNav, self.setNav, nil];
+
+    [self rebuildTabItems];
+
+    self.window.rootViewController = self.tabBar;
+    [self.window makeKeyAndVisible];
+
+    // Смена темы: перекрашиваем всё сразу, включая иконки вкладок
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(themeChanged:)
+                                                 name:RSThemeChangedNotification
+                                               object:nil];
+
+    return YES;
+}
+
+// Пересоздаём элементы вкладок в цвете активной темы — вызывается на смене темы
+- (void)rebuildTabItems {
+    RSHomeVC *home = (RSHomeVC *)self.homeNav.rootViewController;
+    RSCategoriesVC *cats = (RSCategoriesVC *)self.catNav.rootViewController;
+    RSThemeSettingsVC *settings = (RSThemeSettingsVC *)self.setNav.rootViewController;
 
     UITabBarItem *t1 = [[UITabBarItem alloc] initWithTitle:@"Обзор" image:RSDrawHouseIcon(RSIconColor()) tag:0];
     home.tabBarItem = t1;
@@ -96,24 +122,15 @@ static UIColor *RSIconColor(void) {
     UITabBarItem *t3 = [[UITabBarItem alloc] initWithTitle:@"Настройки" image:RSDrawGearIcon(RSIconColor()) tag:2];
     settings.tabBarItem = t3;
     [t3 release];
+}
 
-    self.homeNav = [[UINavigationController alloc] initWithRootViewController:home];
-    self.catNav  = [[UINavigationController alloc] initWithRootViewController:cats];
-    self.setNav  = [[UINavigationController alloc] initWithRootViewController:settings];
-    [home release];
-    [cats release];
-    [settings release];
-
-    self.tabBar = [[UITabBarController alloc] init];
-    self.tabBar.viewControllers = [NSArray arrayWithObjects:self.homeNav, self.catNav, self.setNav, nil];
-
-    self.window.rootViewController = self.tabBar;
-    [self.window makeKeyAndVisible];
-
-    return YES;
+- (void)themeChanged:(NSNotification *)n {
+    [RSTheme applyAppearance];
+    [self rebuildTabItems];
 }
 
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_homeNav release];
     [_catNav release];
     [_setNav release];
