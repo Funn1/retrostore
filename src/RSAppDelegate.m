@@ -3,6 +3,7 @@
 #import "RSCategoriesVC.h"
 #import "RSThemeSettingsVC.h"
 #import "RSTheme.h"
+#import "RSDataStore.h"
 
 @implementation RSAppDelegate
 
@@ -41,6 +42,9 @@
                                              selector:@selector(themeChanged:)
                                                  name:RSThemeChangedNotification
                                                object:nil];
+
+    // Запуск загрузки каталога — стор уведомит UI через RSCatalogUpdatedNotification
+    [RSDataStore loadCatalogWithCompletion:nil];
 
     return YES;
 }
