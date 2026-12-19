@@ -29,6 +29,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     UILabel *_label;
 }
 - (void)setProgress:(float)p;
+- (void)setLabelText:(NSString *)t;
 @end
 
 @implementation RSCircleProgressView
@@ -80,6 +81,10 @@ static id RSURLRequestWithURL(NSURL *url) {
     if (p > 1) p = 1;
     _bar.strokeEnd = p;
     _label.text = [NSString stringWithFormat:@"%.0f%%", p * 100.0];
+}
+
+- (void)setLabelText:(NSString *)t {
+    _label.text = t;
 }
 
 @end
@@ -590,7 +595,7 @@ static id RSURLRequestWithURL(NSURL *url) {
                 [self removeDownloadOverlay];
                 [self showDelayedAlertWithTitle:@"Ошибка"
                                          message:@"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова."
-                                        buttons:nil];
+                                         buttons:nil];
             }
         });
     });
@@ -621,8 +626,8 @@ static id RSURLRequestWithURL(NSURL *url) {
         if (p > 1.0) p = 1.0;
         [_dlCircle setProgress:p];
     } else {
-        // Размер сервер не сообщил — кружок идёт по кругу, в центре показываем МБ
-        _dlCircle->_label.text = [NSString stringWithFormat:@"%.0f МБ", _dlReceived / 1048576.0];
+        // Размер сервер не сообщил — в центре показываем скачанные мегабайты
+        [_dlCircle setLabelText:[NSString stringWithFormat:@"%.0f МБ", _dlReceived / 1048576.0]];
     }
 }
 
@@ -675,7 +680,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     }
 }
 
-// Показ результата; buttons: nil — «Ок», иначе массив кнопок с делегатом self
+// Показ результата; buttons: nil — только «Ок», иначе массив кнопок с делегатом self
 - (void)showDelayedAlertWithTitle:(NSString *)title
                            message:(NSString *)message
                            buttons:(NSArray *)buttons {
