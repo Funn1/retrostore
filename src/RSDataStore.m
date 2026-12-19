@@ -2,10 +2,8 @@
 #import "RSDataStore.h"
 #import "RSTheme.h"
 
-// --- Константа уведомления (ОПРЕДЕЛЕНА — линкер больше не ругнётся) ---
 NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
-// --- КОНФИГУРАЦИЯ URL ---
 #ifndef CATALOG_URL
 #define CATALOG_URL @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
 #endif
@@ -16,17 +14,18 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 #define CATALOG_DATA [[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) lastObject] stringByAppendingPathComponent:@"catalog.json"]
 #endif
 
-// --- Загрузка по URL (синхронная, вызывается только в фоне) ---
 static NSData *RSFetchURL(NSString *urlString) {
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
-        NSLog(@"RSDataStore: Invalid URL %@", urlString);
+        NSLog(@"RSDataStore: невалидный URL %@", urlString);
         return nil;
     }
     NSError *err = nil;
     NSData *data = [NSData dataWithContentsOfURL:url options:0 error:&err];
-    if (err) {
-        NSLog(@"RSDataStore: Fetch error %@", err);
+    if (!data) {
+        NSLog(@"RSDataStore: запрос %@ провалился: %@", urlString, err.localizedDescription);
+    } else {
+        NSLog(@"RSDataStore: запрос %@ OK, байт: %u", urlString, (unsigned)data.length);
     }
     return data;
 }
@@ -58,6 +57,26 @@ static NSData *RSFetchURL(NSString *urlString) {
     [_featuredApps release];
     [_allApps release];
     [super dealloc];
+}
+
+#pragma mark - Заливка каталога в стор (КЛЮЧЕВОЙ ФИКС)
+
+// Заполняет все данные и дёргает уведомление — UI обновится сам.
+// Вызывается после КАЖДОЙ успешной загрузки: кэш, GitHub или Drive.
+- (void)applyCatalog:(NSArray *)normalizedApps {
+    NSArray *featured = nil;
+    if (normalizedApps.count > 0) {
+        NSUInteger n = normalizedApps.count < 5 ? normalizedApps.count : 5;
+        featured = [normalizedApps subarrayWithRange:NSMakeRange(0, n)];
+    } else {
+        featured = [NSArray array];
+    }
+
+    [self setAllApps:normalizedApps];
+    [self setFeaturedApps:featured];
+
+    NSLog(@"RSDataStore: каталог применён, всего: %u, в слайдере: %u",
+          (unsigned)normalizedApps.count, (unsigned)featured.count);
 }
 
 #pragma mark - Сеттеры
@@ -105,8 +124,7 @@ static NSData *RSFetchURL(NSString *urlString) {
             [uniqueCategories addObject:cat];
         }
     }
-    NSArray *sorted = [[uniqueCategories allObjects] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
-    return sorted;
+    return [[uniqueCategories allObjects] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
 }
 
 - (NSArray *)appsForCategory:(NSString *)category {
@@ -150,12 +168,11 @@ static NSData *RSFetchURL(NSString *urlString) {
         NSString *icon = [app objectForKey:@"icon"];
         if (icon && icon.length > 0) {
             if (![icon hasPrefix:@"http"]) {
-                NSString *base = @"https://example.com/images/";
-                icon = [base stringByAppendingString:icon];
+                icon = [@"https://raw.githubusercontent.com/Funn1/retrostore-web/main/" stringByAppendingString:icon];
             }
             [app setObject:icon forKey:@"icon"];
         } else {
-            [app setObject:@"https://example.com/images/placeholder.png" forKey:@"icon"];
+            [app setObject:@"https://raw.githubusercontent.com/Funn1/retrostore-web/main/placeholder.png" forKey:@"icon"];
         }
 
         NSString *desc = [app objectForKey:@"desc"];
@@ -172,22 +189,28 @@ static NSData *RSFetchURL(NSString *urlString) {
 #pragma mark - Загрузка каталога
 
 + (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
+    // Сначала кэш — мгновенный старт
     NSData *local = [NSData dataWithContentsOfFile:CATALOG_DATA];
     if (local) {
         NSError *err = nil;
         NSArray *apps = [NSJSONSerialization JSONObjectWithData:local options:0 error:&err];
         if (apps && [apps isKindOfClass:[NSArray class]]) {
-            NSLog(@"RSDataStore: Loaded from cache");
-            if (completion) completion([self RSNormalizeApps:apps], nil);
+            NSLog(@"RSDataStore: показ из кэша");
+            NSArray *normalized = [self RSNormalizeApps:apps];
+            [[self sharedStore] applyCatalog:normalized];
+            if (completion) completion(normalized, nil);
+
+            // В фоне обновляем с сервера
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 [self fetchRemoteCatalog];
             });
             return;
         } else {
-            NSLog(@"RSDataStore: Cache JSON invalid, error: %@", err);
+            NSLog(@"RSDataStore: кэш битый, идём в сеть: %@", err);
         }
     }
 
+    // Кэша нет — грузим с сервера
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         [self fetchRemoteCatalogWithCompletion:completion];
     });
@@ -196,30 +219,33 @@ static NSData *RSFetchURL(NSString *urlString) {
 + (void)fetchRemoteCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
     NSData *data = RSFetchURL(CATALOG_URL);
     if (!data) {
-        NSLog(@"RSDataStore: Primary URL failed, trying mirror...");
+        NSLog(@"RSDataStore: GitHub не сработал, пробуем зеркало");
         data = RSFetchURL(CATALOG_URL_MIRROR);
     }
 
     if (data) {
+        // Показываем начало ответа — сразу видно, JSON это или HTML-заглушка
+        NSString *head = [[NSString alloc] initWithData:[data subdataWithRange:NSMakeRange(0, MIN(120, data.length))] encoding:NSUTF8StringEncoding];
+        NSLog(@"RSDataStore: начало ответа: %@", head);
+        [head release];
+
         NSError *err = nil;
         NSArray *apps = [NSJSONSerialization JSONObjectWithData:data options:0 error:&err];
 
         if (apps && [apps isKindOfClass:[NSArray class]]) {
-            apps = [self RSNormalizeApps:apps];
+            NSArray *normalized = [self RSNormalizeApps:apps];
 
-            NSString *cachePath = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) lastObject];
-            if (![[NSFileManager defaultManager] fileExistsAtPath:cachePath]) {
-                [[NSFileManager defaultManager] createDirectoryAtPath:cachePath withIntermediateDirectories:YES attributes:nil error:NULL];
-            }
+            // Кэшируем и ЗАЛИВАЕМ В СТОР — на любом потоке, но применение на главном
+            [data writeToFile:CATALOG_DATA atomically:YES];
+            NSLog(@"RSDataStore: каталог с сервера сохранён в кэш");
 
-            if ([data writeToFile:CATALOG_DATA atomically:YES]) {
-                NSLog(@"RSDataStore: JSON saved to cache");
-            }
-
-            if (completion) completion(apps, nil);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [[self sharedStore] applyCatalog:normalized];
+                if (completion) completion(normalized, nil);
+            });
             return;
         } else {
-            NSLog(@"RSDataStore: JSON parse error: %@", err);
+            NSLog(@"RSDataStore: JSON не разобрался: %@ (скорее всего, сервер отдал HTML)", err);
         }
     }
 

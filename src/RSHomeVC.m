@@ -32,32 +32,24 @@ static UIImage *RSDrawSearchIcon(UIColor *color, BOOL flat) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
     CGContextRef c = UIGraphicsGetCurrentContext();
 
-    if (flat) {
-        // Flat: тонкая контурная лупа
-        CGContextSetStrokeColorWithColor(c, color.CGColor);
-        CGContextSetLineWidth(c, 2.4);
-        CGContextSetLineCap(c, kCGLineCapRound);
-        CGContextAddEllipseInRect(c, CGRectMake(4, 4, 12, 12));
-        CGContextStrokePath(c);
-        CGContextMoveToPoint(c, 15.0, 15.0);
-        CGContextAddLineToPoint(c, 21.0, 21.0);
-        CGContextStrokePath(c);
-    } else {
-        // Классика: плотная заливка, как системные иконки iOS 6
-        CGContextSetFillColorWithColor(c, color.CGColor);
-        CGContextFillEllipseInRect(c, CGRectMake(4, 4, 12, 12));
-        CGContextSetStrokeColorWithColor(c, color.CGColor);
-        CGContextSetLineWidth(c, 4.0);
-        CGContextSetLineCap(c, kCGLineCapRound);
-        CGContextMoveToPoint(c, 15.0, 15.0);
-        CGContextAddLineToPoint(c, 21.0, 21.0);
-        CGContextStrokePath(c);
-    }
+    CGContextSetStrokeColorWithColor(c, color.CGColor);
+    CGContextSetLineCap(c, kCGLineCapRound);
+    CGContextSetLineWidth(c, flat ? 2.0 : 2.6);
+
+    // Кольцо лупы
+    CGContextAddEllipseInRect(c, CGRectMake(4.5, 4.5, 11.0, 11.0));
+    CGContextStrokePath(c);
+
+    // Ручка
+    CGContextMoveToPoint(c, 14.2, 14.2);
+    CGContextAddLineToPoint(c, 20.5, 20.5);
+    CGContextStrokePath(c);
 
     UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return img;
 }
+
 
 static UIImage *RSDrawDotsIcon(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
