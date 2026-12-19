@@ -207,9 +207,9 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
     NSDictionary *_app;
     NSArray *_shots;
     UIButton *_btn;
-    UIView *_dlOverlay;
+    UIView *_dlOverlay;          // затемнение с кружком скачивания
+    UIView *_installOverlay;     // затемнение со спиннером установки
     RSCircleProgressView *_dlCircle;
-    UIAlertView *_installAlert;
     long long _dlExpected;
     long long _dlReceived;
     id _dlConn;
@@ -239,7 +239,7 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
     [_shots release];
     [_btn release];
     [_dlOverlay release];
-    [_installAlert release];
+    [_installOverlay release];
     [_dlFile release];
     [_dlPath release];
     [_dlExt release];
@@ -763,6 +763,7 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
 
 - (void)connection:(id)conn didFailWithError:(NSError *)err {
     dlog([NSString stringWithFormat:@"download: ошибка сети %@", err.localizedDescription]);
+    [self cancelConnection];
     [self removeDownloadOverlay];
     [self showDelayedAlertWithTitle:@"Ошибка"
                              message:@"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова."
@@ -777,6 +778,9 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
 }
 
 - (void)finishDownload {
+    // Соединение закончено — гасим его немедленно, чтобы ничего не тикало под диалогом
+    [self cancelConnection];
+
     if (_dlFile) { [_dlFile closeFile]; [_dlFile release]; _dlFile = nil; }
 
     NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:_dlPath error:nil];
@@ -905,6 +909,43 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
 
 #pragma mark - Установка скачанного пакета
 
+// Спиннер установки: простой оверлей, никаких алертов без кнопок
+// и dismissWithClickedButtonIndex — известный источник вылетов на iOS 6
+- (void)showInstallOverlay {
+    [self removeInstallOverlay];
+
+    UIView *ov = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    ov.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    ov.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+    ov.userInteractionEnabled = YES;
+
+    UIActivityIndicatorView *spin = [[UIActivityIndicatorView alloc]
+        initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    spin.center = CGPointMake(160, 220);
+    [spin startAnimating];
+    [ov addSubview:spin];
+    [spin release];
+
+    UILabel *cap = [[UILabel alloc] initWithFrame:CGRectMake(0, 256, 320, 20)];
+    cap.text = @"Установка…";
+    cap.textAlignment = NSTextAlignmentCenter;
+    cap.font = [UIFont systemFontOfSize:14];
+    cap.textColor = [UIColor whiteColor];
+    cap.backgroundColor = [UIColor clearColor];
+    [ov addSubview:cap];
+    [cap release];
+
+    [self.view addSubview:ov];
+    _installOverlay = ov;
+}
+
+- (void)removeInstallOverlay {
+    if (!_installOverlay) return;
+    [_installOverlay removeFromSuperview];
+    [_installOverlay release];
+    _installOverlay = nil;
+}
+
 - (void)installPackage {
     NSString *path = _dlPath;
     if (!path || ![[NSFileManager defaultManager] fileExistsAtPath:path]) {
@@ -917,9 +958,11 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
     NSFileManager *fm = [NSFileManager defaultManager];
 
     if ([ext isEqualToString:@"deb"] || [ext isEqualToString:@"ipa"]) {
+        // Хелпер с setuid выполняет установку от root
         NSString *helper = @"/Applications/RetroStore.app/RetroHelper";
         BOOL isDir = NO;
         if ([fm fileExistsAtPath:helper isDirectory:&isDir] && isDir) {
+            // Старые сборки клали хелпер как папку с бинарником внутри
             NSString *inner = [helper stringByAppendingPathComponent:@"RetroHelper"];
             if ([fm fileExistsAtPath:inner]) {
                 helper = inner;
@@ -936,6 +979,8 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
             return;
         }
 
+        // Передаём хелперу идентификатор и версию — он запишет их в installed.plist,
+        // чтобы на карточке появилась метка установленной версии
         NSString *ident = [_app objectForKey:@"bundle"];
         if (!ident || ident.length == 0) ident = [_app objectForKey:@"bundleId"];
         if (!ident || ident.length == 0) ident = [_app objectForKey:@"id"];
@@ -951,39 +996,30 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
         return;
     }
 
-    UIAlertView *inst = [[UIAlertView alloc] initWithTitle:@"Установка…"
-                                                   message:@"Это может занять минуту"
-                                                  delegate:nil
-                                         cancelButtonTitle:nil
-                                         otherButtonTitles:nil];
-    [inst show];
-    UIActivityIndicatorView *spin = [[UIActivityIndicatorView alloc]
-        initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
-    spin.frame = CGRectMake((inst.bounds.size.width - 37) / 2, 45, 37, 37);
-    [spin startAnimating];
-    [inst addSubview:spin];
-    [spin release];
-    _installAlert = inst;
+    [self showInstallOverlay];
 
+    // Установка в фоне
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         int rc = system([cmd UTF8String]);
 
+        // Иконка появляется сразу, а не через минуту:
+        // uicache сбрасывает кэш иконок SpringBoard, и он подхватывает новое приложение
         if (rc == 0) {
             system("uicache");
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            [_installAlert dismissWithClickedButtonIndex:0 animated:YES];
-            [_installAlert release];
-            _installAlert = nil;
+            [self removeInstallOverlay];
 
             if (rc == 0) {
+                // Кнопка сразу показывает, что приложение установлено
                 [_btn setTitle:@"УСТАНОВЛЕНО" forState:UIControlStateNormal];
 
                 [self showDelayedAlertWithTitle:@"Установлено!"
                                          message:@"Перезагрузить устройство сейчас?"
                                          buttons:[NSArray arrayWithObjects:@"Перезагрузить", @"Позже", nil]];
             } else {
+                // Читаем настоящий вывод хелпера из лога
                 NSString *log = [NSString stringWithContentsOfFile:
                                  @"/var/mobile/Media/Downloads/RetroStore/install.log"
                                 encoding:NSUTF8StringEncoding error:nil];

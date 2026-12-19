@@ -95,6 +95,12 @@ static NSString * const RSThemeKey = @"RSThemeKind.v2";
     return [UIColor colorWithWhite:0.9 alpha:1.0];
 }
 
+// Цвет иконок кнопок шапки в классике: тёмно-синий, чтобы читался
+// на светлой глянцевой кнопке iOS 6. Белый там превращается в кляксу
++ (UIColor *)classicBarIconColor {
+    return [UIColor colorWithRed:0.10 green:0.28 blue:0.55 alpha:1.0];
+}
+
 + (UIImage *)solidImageWithColor:(UIColor *)color {
     CGRect rect = CGRectMake(0, 0, 1, 1);
     UIGraphicsBeginImageContextWithOptions(rect.size, NO, 0);
@@ -236,31 +242,21 @@ static NSString * const RSThemeKey = @"RSThemeKind.v2";
 
 + (UIImage *)iconSearch {
     BOOL outline = [self isModern];
-    UIColor *c = outline ? [self accentColor] : [UIColor whiteColor];
+    // В классике тёмный цвет: белый на светлой кнопке iOS 6 не читается
+    UIColor *c = outline ? [self accentColor] : [self classicBarIconColor];
 
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
     CGContextRef g = UIGraphicsGetCurrentContext();
 
-    if (outline) {
-        CGContextSetStrokeColorWithColor(g, c.CGColor);
-        CGContextSetLineWidth(g, 2.4);
-        CGContextSetLineCap(g, kCGLineCapRound);
-        CGContextAddEllipseInRect(g, CGRectMake(3.5, 3.5, 11.0, 11.0));
-        CGContextStrokePath(g);
-        CGContextMoveToPoint(g, 14.0, 14.0);
-        CGContextAddLineToPoint(g, 20.0, 20.0);
-        CGContextStrokePath(g);
-    } else {
-        // Классика: тонкая лупа без жирной заливки — раньше она слипалась в кляксу
-        CGContextSetStrokeColorWithColor(g, c.CGColor);
-        CGContextSetLineWidth(g, 2.6);
-        CGContextSetLineCap(g, kCGLineCapRound);
-        CGContextAddEllipseInRect(g, CGRectMake(4.0, 4.0, 10.0, 10.0));
-        CGContextStrokePath(g);
-        CGContextMoveToPoint(g, 13.8, 13.8);
-        CGContextAddLineToPoint(g, 19.5, 19.5);
-        CGContextStrokePath(g);
-    }
+    // Тонкая лупа с закруглёнными концами: чистый силуэт без заливки
+    CGContextSetStrokeColorWithColor(g, c.CGColor);
+    CGContextSetLineWidth(g, 2.4);
+    CGContextSetLineCap(g, kCGLineCapRound);
+    CGContextAddEllipseInRect(g, CGRectMake(4.0, 4.0, 10.0, 10.0));
+    CGContextStrokePath(g);
+    CGContextMoveToPoint(g, 13.8, 13.8);
+    CGContextAddLineToPoint(g, 19.5, 19.5);
+    CGContextStrokePath(g);
 
     UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
@@ -269,7 +265,7 @@ static NSString * const RSThemeKey = @"RSThemeKind.v2";
 
 + (UIImage *)iconDots {
     BOOL outline = [self isModern];
-    UIColor *c = outline ? [self accentColor] : [UIColor whiteColor];
+    UIColor *c = outline ? [self accentColor] : [self classicBarIconColor];
 
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
     CGContextRef g = UIGraphicsGetCurrentContext();
