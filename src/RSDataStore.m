@@ -4,16 +4,11 @@
 
 NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
-// --- КОНФИГУРАЦИЯ: GitHub основной, Drive запасной ---
-#ifndef CATALOG_URL
+// Основной источник — raw.githubusercontent (без редиректов и лимитов)
 #define CATALOG_URL @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
-#endif
-#ifndef CATALOG_URL_MIRROR
-#define CATALOG_URL_MIRROR @"https://drive.google.com/uc?export=download&id=1h_JpbGvUIjVpjsH-w-SsF14IXcD0-CC5"
-#endif
-#ifndef CATALOG_DATA
-#define CATALOG_DATA [[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) lastObject] stringByAppendingPathComponent:@"catalog.json"]
-#endif
+// Запасной — твой сайт на uCoz (HTTP работает, редирект отключён)
+#define CATALOG_URL_MIRROR @"http://funn-rom.my1.ru/apps/apps.json"
+
 
 // --- Загрузка по URL (синхронная, вызывается только в фоне) ---
 static NSData *RSFetchURL(NSString *urlString) {
