@@ -4,6 +4,7 @@
 
 NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
+// --- КОНФИГУРАЦИЯ: GitHub основной, Drive запасной ---
 #ifndef CATALOG_URL
 #define CATALOG_URL @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
 #endif
@@ -14,6 +15,7 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 #define CATALOG_DATA [[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) lastObject] stringByAppendingPathComponent:@"catalog.json"]
 #endif
 
+// --- Загрузка по URL (синхронная, вызывается только в фоне) ---
 static NSData *RSFetchURL(NSString *urlString) {
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
@@ -59,10 +61,9 @@ static NSData *RSFetchURL(NSString *urlString) {
     [super dealloc];
 }
 
-#pragma mark - Заливка каталога в стор (КЛЮЧЕВОЙ ФИКС)
+#pragma mark - Заливка каталога в стор
 
-// Заполняет все данные и дёргает уведомление — UI обновится сам.
-// Вызывается после КАЖДОЙ успешной загрузки: кэш, GitHub или Drive.
+// Заполняет данные и дёргает уведомление — UI обновится сам.
 - (void)applyCatalog:(NSArray *)normalizedApps {
     NSArray *featured = nil;
     if (normalizedApps.count > 0) {
@@ -189,7 +190,7 @@ static NSData *RSFetchURL(NSString *urlString) {
 #pragma mark - Загрузка каталога
 
 + (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
-    // Сначала кэш — мгновенный старт
+    // Сначала кэш с прошлого запуска — мгновенный старт
     NSData *local = [NSData dataWithContentsOfFile:CATALOG_DATA];
     if (local) {
         NSError *err = nil;
@@ -200,7 +201,7 @@ static NSData *RSFetchURL(NSString *urlString) {
             [[self sharedStore] applyCatalog:normalized];
             if (completion) completion(normalized, nil);
 
-            // В фоне обновляем с сервера
+            // В фоне тихо обновляем с сервера
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 [self fetchRemoteCatalog];
             });
@@ -217,14 +218,15 @@ static NSData *RSFetchURL(NSString *urlString) {
 }
 
 + (void)fetchRemoteCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
+    // Порядок: сначала GitHub, потом Drive
     NSData *data = RSFetchURL(CATALOG_URL);
     if (!data) {
-        NSLog(@"RSDataStore: GitHub не сработал, пробуем зеркало");
+        NSLog(@"RSDataStore: GitHub не сработал, пробуем зеркало на Drive");
         data = RSFetchURL(CATALOG_URL_MIRROR);
     }
 
     if (data) {
-        // Показываем начало ответа — сразу видно, JSON это или HTML-заглушка
+        // Показываем начало ответа — сразу видно, JSON это или HTML-страница
         NSString *head = [[NSString alloc] initWithData:[data subdataWithRange:NSMakeRange(0, MIN(120, data.length))] encoding:NSUTF8StringEncoding];
         NSLog(@"RSDataStore: начало ответа: %@", head);
         [head release];
@@ -235,7 +237,7 @@ static NSData *RSFetchURL(NSString *urlString) {
         if (apps && [apps isKindOfClass:[NSArray class]]) {
             NSArray *normalized = [self RSNormalizeApps:apps];
 
-            // Кэшируем и ЗАЛИВАЕМ В СТОР — на любом потоке, но применение на главном
+            // Кэшируем для следующего запуска
             [data writeToFile:CATALOG_DATA atomically:YES];
             NSLog(@"RSDataStore: каталог с сервера сохранён в кэш");
 
