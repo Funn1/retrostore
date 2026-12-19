@@ -143,8 +143,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     NSString *iconUrl = [_app objectForKey:@"icon"];
     if (iconUrl && iconUrl.length > 5) {
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:iconUrl]]];
-            RSLogLine([NSString stringWithFormat:@"иконка карточки: %@ -> %@", iconUrl, img ? @"загрузилась" : @"НЕ загрузилась"]);
+            UIImage *img = RSImageForIcon(iconUrl);
             if (img) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     icon.image = img;
@@ -319,7 +318,7 @@ static id RSURLRequestWithURL(NSURL *url) {
 - (void)loadImage:(NSString *)urlString intoTag:(int)tag {
     if (!urlString || urlString.length < 5) return;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:urlString]]];
+        UIImage *img = RSImageForIcon(urlString);
         if (img) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 UIImageView *v = (UIImageView *)[self.view viewWithTag:500 + tag];

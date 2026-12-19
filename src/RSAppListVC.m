@@ -2,13 +2,10 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import "RSAppDetailVC.h"
+#import "RSDataStore.h"
 #import "RSInstalled.h"
 
 #define kCellID @"RSAppCell"
-
-// Каталог: тот же apps.json, что и в RSDataStore (сначала main, потом master)
-#define kCatalogURL1 @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
-#define kCatalogURL2 @"https://raw.githubusercontent.com/Funn1/retrostore-web/master/apps.json"
 
 @implementation RSAppListVC {
     NSString *_category;
@@ -16,29 +13,17 @@
     UITableView *_table;
 }
 
-// Старый инициализатор: приложения экран загрузит сам из каталога
 - (id)initWithCategory:(NSString *)category {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _category = [category retain];
-        _apps = nil;
-        self.title = category;
-    }
-    return self;
-}
-
-// Новый вариант: если где-то список уже передан руками
-- (id)initWithCategory:(NSString *)category apps:(NSArray *)apps {
-    self = [super initWithNibName:nil bundle:nil];
-    if (self) {
-        _category = [category retain];
-        _apps = [apps retain];
         self.title = category;
     }
     return self;
 }
 
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_category release];
     [_apps release];
     [_table release];
@@ -72,45 +57,23 @@
     [self.view addSubview:_table];
     [_table release];
 
-    // Список не передали извне — грузим каталог сами
-    if (!_apps) [self loadAppsFromCatalog];
+    [self reloadApps];
+
+    // Каталог мог ещё докачаться — обновляем список, когда придёт
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(reloadApps)
+                                                 name:@"RSCatalogUpdated"
+                                               object:nil];
 }
 
-// Загрузка apps.json и фильтрация по категории
-- (void)loadAppsFromCatalog {
-    NSString *cat = _category;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSData *data = [NSData dataWithContentsOfURL:[NSURL URLWithString:kCatalogURL1]];
-        if (!data) data = [NSData dataWithContentsOfURL:[NSURL URLWithString:kCatalogURL2]];
-
-        NSMutableArray *found = [NSMutableArray array];
-        if (data) {
-            id obj = nil;
-            @try {
-                obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-            } @catch (NSException *e) {
-                obj = nil;
-            }
-            if ([obj isKindOfClass:[NSArray class]]) {
-                for (NSDictionary *app in obj) {
-                    if (![app isKindOfClass:[NSDictionary class]]) continue;
-                    if (!cat || cat.length == 0) {
-                        [found addObject:app];
-                    } else if ([[app objectForKey:@"category"] isEqualToString:cat]) {
-                        [found addObject:app];
-                    }
-                }
-            }
-        } else {
-            RSLogLine(@"RSAppListVC: не удалось скачать apps.json");
-        }
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [_apps release];
-            _apps = [found retain];
-            [_table reloadData];
-        });
-    });
+- (void)reloadApps {
+    [_apps release];
+    if (_category && _category.length > 0) {
+        _apps = [[[RSDataStore sharedStore] appsForCategory:_category] retain];
+    } else {
+        _apps = [[[RSDataStore sharedStore] allApps] retain];
+    }
+    [_table reloadData];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -137,7 +100,6 @@
         [cell.contentView addSubview:card];
         [card release];
 
-        // Заглушка-буква на случай, если иконка не загрузилась
         UILabel *letter = [[UILabel alloc] initWithFrame:CGRectMake(12, 12, 56, 56)];
         letter.tag = 101;
         letter.backgroundColor = [UIColor colorWithRed:0.13 green:0.42 blue:0.83 alpha:1.0];
@@ -153,7 +115,6 @@
         icon.tag = 102;
         icon.layer.cornerRadius = 12.0;
         icon.clipsToBounds = YES;
-        icon.backgroundColor = [UIColor clearColor];
         [card addSubview:icon];
         [icon release];
 
@@ -183,7 +144,6 @@
         [card addSubview:desc];
         [desc release];
 
-        // Метка «УСТАНОВЛЕНО»
         UILabel *inst = [[UILabel alloc] initWithFrame:CGRectMake(196, 52, 96, 22)];
         inst.tag = 106;
         inst.font = [UIFont boldSystemFontOfSize:11];
@@ -209,16 +169,15 @@
     UILabel *desc = (UILabel *)[card viewWithTag:105];
     UILabel *inst = (UILabel *)[card viewWithTag:106];
 
-    NSString *appname = [app objectForKey:@"name"] ?: @"";
+    NSString *appname = [app objectForKey:@"name"];
+    if (!appname) appname = @"";
+
     name.text = appname;
     meta.text = [NSString stringWithFormat:@"%@ · %@",
                  [app objectForKey:@"version"] ?: @"1.0",
                  [app objectForKey:@"size"] ?: @"—"];
+    desc.text = [app objectForKey:@"desc"] ?: @"";
 
-    NSString *d = [app objectForKey:@"desc"] ?: @"";
-    desc.text = d;
-
-    // Статус установки
     NSString *instVer = RSInstalledVersionForApp(app);
     if (instVer) {
         inst.text = @"УСТАНОВЛЕНО";
@@ -227,21 +186,17 @@
         inst.hidden = YES;
     }
 
-    // Заглушка-буква: всегда сбрасываем, иконка может прийти позже
     icon.image = nil;
     letter.hidden = NO;
-    if (appname.length > 0) {
-        letter.text = [[appname substringToIndex:1] uppercaseString];
-    } else {
-        letter.text = @"?";
-    }
+    letter.text = (appname.length > 0)
+        ? [[appname substringToIndex:1] uppercaseString]
+        : @"?";
 
-    // Иконка из каталога (с диагностикой в app.log)
     NSString *iconUrl = [app objectForKey:@"icon"];
     if (iconUrl && iconUrl.length > 5) {
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:iconUrl]]];
-            RSLogLine([NSString stringWithFormat:@"иконка: %@ -> %@", iconUrl, img ? @"загрузилась" : @"НЕ загрузилась"]);
+            UIImage *img = RSImageForIcon(iconUrl);
+            RSLogLine([NSString stringWithFormat:@"иконка %@: %@", appname, img ? @"загрузилась" : @"НЕ загрузилась"]);
             if (img) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     icon.image = img;

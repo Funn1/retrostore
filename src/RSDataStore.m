@@ -2,8 +2,9 @@
 
 NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 
-// ССЫЛКА НА ВАШ КАТАЛОГ
-#define CATALOG_URL @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
+// ССЫЛКА НА КАТАЛОГ: сначала raw, при неудаче — зеркало jsDelivr
+#define CATALOG_URL        @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
+#define CATALOG_URL_MIRROR @"https://cdn.jsdelivr.net/gh/Funn1/retrostore-web@main/apps.json"
 
 @implementation RSDataStore {
     NSArray *_apps;
@@ -53,8 +54,9 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 
 - (void)loadCatalog {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSURL *url = [NSURL URLWithString:CATALOG_URL];
-        NSData *data = [NSData dataWithContentsOfURL:url];
+        NSData *data = [NSData dataWithContentsOfURL:[NSURL URLWithString:CATALOG_URL]];
+        if (!data) data = [NSData dataWithContentsOfURL:[NSURL URLWithString:CATALOG_URL_MIRROR]];
+
         if (data) {
             NSArray *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
             if ([parsed isKindOfClass:[NSArray class]] && parsed.count > 0) {

@@ -2,11 +2,18 @@
 #import <UIKit/UIKit.h>
 #include <stdio.h>
 
-// Версии установленных приложений: /var/mobile/Library/RetroStore/installed.plist
 #define RS_INSTALLED_PLIST @"/var/mobile/Library/RetroStore/installed.plist"
+
+__attribute__((unused)) static void RSLogLine(NSString *line) {
+    NSString *p = @"/var/mobile/Media/Downloads/RetroStore/app.log";
+    NSString *out = [NSString stringWithFormat:@"%@\n", line];
+    FILE *f = fopen([p UTF8String], "a");
+    if (f) { fprintf(f, "%s", [out UTF8String]); fclose(f); }
+}
 
 __attribute__((unused)) static NSString *RSInstalledVersionForApp(NSDictionary *app) {
     NSString *bid = [app objectForKey:@"bundleId"];
+    if (!bid || bid.length == 0) bid = [app objectForKey:@"bundle"];
     NSString *name = [app objectForKey:@"name"];
     if ((!bid || bid.length == 0) && (!name || name.length == 0)) return nil;
 
@@ -17,7 +24,6 @@ __attribute__((unused)) static NSString *RSInstalledVersionForApp(NSDictionary *
     NSString *ver = [installed objectForKey:key];
     if (ver && ver.length > 0) return ver;
 
-    // запасной поиск по имени, если писали под другим ключом
     if (bid && bid.length > 0) {
         ver = [installed objectForKey:name];
         if (ver && ver.length > 0) return ver;
@@ -41,9 +47,28 @@ __attribute__((unused)) static BOOL RSVersionsSame(NSString *a, NSString *b) {
     return YES;
 }
 
-__attribute__((unused)) static void RSLogLine(NSString *line) {
-    NSString *p = @"/var/mobile/Media/Downloads/RetroStore/app.log";
-    NSString *out = [NSString stringWithFormat:@"%@\n", line];
-    FILE *f = fopen([p UTF8String], "a");
-    if (f) { fprintf(f, "%s", [out UTF8String]); fclose(f); }
+// Картинка по ссылке: сначала оригинал, при неудаче — зеркало jsDelivr.
+// Это чинит случай, когда телефон не открывает raw.githubusercontent.com
+__attribute__((unused)) static UIImage *RSImageForIcon(NSString *urlString) {
+    if (!urlString || urlString.length < 5) return nil;
+
+    UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:urlString]]];
+    if (img) return img;
+
+    NSRange r = [urlString rangeOfString:@"raw.githubusercontent.com/"];
+    if (r.location == NSNotFound) return nil;
+
+    // raw: .../ПОЛЬЗОВАТЕЛЬ/РЕПО/ВЕТКА/путь -> jsDelivr: .../gh/ПОЛЬЗОВАТЕЛЬ/РЕПО@ВЕТКА/путь
+    NSString *rest = [urlString substringFromIndex:NSMaxRange(r)];
+    NSArray *parts = [rest componentsSeparatedByString:@"/"];
+    if (parts.count < 4) return nil;
+
+    NSMutableArray *tail = [NSMutableArray array];
+    for (NSUInteger i = 2; i < parts.count; i++) [tail addObject:[parts objectAtIndex:i]];
+
+    NSString *mirror = [NSString stringWithFormat:@"https://cdn.jsdelivr.net/gh/%@/@%@/%@",
+                        [parts objectAtIndex:0],
+                        [parts objectAtIndex:1],
+                        [tail componentsJoinedByString:@"/"]];
+    return [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:mirror]]];
 }
