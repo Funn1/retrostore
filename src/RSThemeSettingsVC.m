@@ -1,4 +1,4 @@
-#import <UIKit/UIKit.h>
+#import "RSThemeSettingsVC.h"
 #import "RSTheme.h"
 
 // Экран «Настройки»: выбор темы оформления
@@ -93,8 +93,7 @@
     [RSTheme setCurrent:theme];
     [RSTheme applyAppearance];
 
-    // Список на экране «Категории» и другие открытые списки обновят фон сразу,
-    // полный вид (шапки, кнопки) — после перезапуска RetroStore
+    // Списки обновят фон сразу, шапки и кнопки — после перезапуска RetroStore
     [[NSNotificationCenter defaultCenter] postNotificationName:RSThemeChangedNotification object:nil];
 
     [_table reloadData];
