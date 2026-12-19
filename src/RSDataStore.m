@@ -8,6 +8,8 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 #define CATALOG_URL @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
 // Запасной — твой сайт на uCoz (HTTP работает, редирект отключён)
 #define CATALOG_URL_MIRROR @"http://funn-rom.my1.ru/apps/apps.json"
+// Локальный кэш каталога на телефоне
+#define CATALOG_DATA @"/var/mobile/Library/Caches/retrostore_catalog.json"
 
 
 // --- Загрузка по URL (синхронная, вызывается только в фоне) ---
