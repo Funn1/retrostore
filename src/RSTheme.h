@@ -2,7 +2,7 @@
 
 // Две темы RetroStore
 #define RSThemeKindClassic 0   // iOS 6, как было
-#define RSThemeKindModern  1   // iOS 27, светлая плоская
+#define RSThemeKindFlat    1   // Flat: плоские цвета, чистые линии
 
 NSString * const RSThemeChangedNotification;
 
@@ -10,7 +10,7 @@ NSString * const RSThemeChangedNotification;
 
 + (NSInteger)current;
 + (void)setCurrent:(NSInteger)t;
-+ (BOOL)isModern;
++ (BOOL)isModern; // «не-классическая» тема; сейчас это Flat
 
 // Цвета активной темы
 + (UIColor *)accentColor;       // акцент: кнопки, выделение

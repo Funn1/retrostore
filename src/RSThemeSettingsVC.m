@@ -83,7 +83,7 @@
     // Справа — название активной темы, чтобы было видно без захода внутрь
     cell.detailTextLabel.font = [UIFont systemFontOfSize:15];
     cell.detailTextLabel.textColor = [RSTheme accentColor];
-    cell.detailTextLabel.text = [RSTheme isModern] ? @"iOS 27" : @"iOS 6";
+    cell.detailTextLabel.text = [RSTheme isModern] ? @"Flat" : @"iOS 6";
 
     return cell;
 }

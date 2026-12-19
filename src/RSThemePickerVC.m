@@ -1,13 +1,14 @@
 #import "RSThemePickerVC.h"
 #import "RSTheme.h"
 
-// Экран выбора темы: две строки с галочкой на активной
+// Экран выбора темы: две строки, у активной — галочка и синий цвет
 @interface RSThemePickerVC () <UITableViewDelegate, UITableViewDataSource>
 @end
 
 @implementation RSThemePickerVC {
     UITableView *_table;
     NSArray *_titles;
+    NSArray *_subs;
 }
 
 - (id)init {
@@ -21,6 +22,7 @@
 - (void)dealloc {
     [_table release];
     [_titles release];
+    [_subs release];
     [super dealloc];
 }
 
@@ -38,8 +40,14 @@
     [_titles release];
     _titles = [[NSArray arrayWithObjects:
                 @"iOS 6 — классика",
-                @"iOS 27 — современная",
+                @"Flat — плоская",
                 nil] retain];
+
+    [_subs release];
+    _subs = [[NSArray arrayWithObjects:
+              @"Стиль iOS 6: градиенты, сталь, привычный вид",
+              @"Плоские цвета и чистые линии без градиентов",
+              nil] retain];
 
     _table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStyleGrouped];
     _table.delegate = self;
@@ -52,7 +60,7 @@
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    // Перекрашиваемся, если тема поменяли, пока экран не был виден
+    // Перекрашиваемся, если тему поменяли, пока экран не был виден
     self.view.backgroundColor = [RSTheme pageBackground];
     _table.backgroundColor = [RSTheme pageBackground];
     [_table reloadData];
@@ -82,8 +90,9 @@
     static NSString *id_ = @"ThemeCell";
     UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:id_];
     if (cell == nil) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:id_];
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:id_];
         cell.selectionStyle = UITableViewCellSelectionStyleGray;
+        cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
     }
 
     BOOL selected = ((NSInteger)[RSTheme current] == ip.row);
@@ -96,6 +105,8 @@
     cell.textLabel.textColor = selected
         ? [RSTheme accentColor]
         : [RSTheme primaryText];
+    cell.detailTextLabel.text = [_subs objectAtIndex:ip.row];
+    cell.detailTextLabel.textColor = [RSTheme secondaryText];
     cell.accessoryType = selected
         ? UITableViewCellAccessoryCheckmark
         : UITableViewCellAccessoryNone;
@@ -106,7 +117,7 @@
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
 
-    NSInteger theme = (ip.row == 0) ? RSThemeKindClassic : RSThemeKindModern;
+    NSInteger theme = (ip.row == 0) ? RSThemeKindClassic : RSThemeKindFlat;
 
     if ([RSTheme current] == theme) return; // уже выбрана
 
