@@ -673,7 +673,14 @@ static id RSURLRequestWithURL(NSURL *url) {
             [a release];
             return;
         }
-        cmd = [NSString stringWithFormat:@"%@ '%@'", helper, path];
+                NSString *ident = [_app objectForKey:@"bundle"];
+        if (!ident || ident.length == 0) ident = [_app objectForKey:@"bundleId"];
+        if (!ident || ident.length == 0) ident = [_app objectForKey:@"name"];
+        NSString *ver = [_app objectForKey:@"version"];
+        if (!ver || ver.length == 0) ver = @"1.0";
+        RSLogLine([NSString stringWithFormat:@"установка: %@ хелпером %@, id=%@, ver=%@", path, helper, ident, ver]);
+        cmd = [NSString stringWithFormat:@"%@ '%@' '%@' '%@'", helper, path, ident, ver];
+
     } else {
         UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Неизвестный формат"
                                                     message:@"RetroStore умеет устанавливать файлы .deb и .ipa."

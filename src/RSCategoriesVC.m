@@ -1,6 +1,7 @@
 #import "RSCategoriesVC.h"
 #import "RSDataStore.h"
 #import "RSAppListVC.h"
+#import "RSInstalled.h"
 
 @implementation RSCategoriesVC {
     UITableView *_table;
@@ -219,17 +220,47 @@
 
     UILabel *letter = (UILabel *)[cell viewWithTag:10];
     letter.text = [self emojiForCategory:cat];
+    letter.hidden = NO;
+    badge.image = nil;
 
     UILabel *title = (UILabel *)[cell viewWithTag:11];
     title.text = cat;
 
     int count;
+    NSArray *catApps;
     if (_group == nil) {
         count = [self countForGroup:cat];
+        catApps = nil;
     } else {
-        count = (int)[[[RSDataStore sharedStore] appsForCategory:cat] count];
+        catApps = [[RSDataStore sharedStore] appsForCategory:cat];
+        count = (int)catApps.count;
     }
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%d", count];
+
+    // Настоящая иконка: берём первое приложение категории и грузим его иконку.
+    // Не загрузилась — остаётся эмодзи.
+    if (catApps && catApps.count > 0) {
+        NSDictionary *first = [catApps objectAtIndex:0];
+        NSString *iconUrl = [first objectForKey:@"icon"];
+        NSString *catName = cat;
+        if (iconUrl && iconUrl.length > 5) {
+            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                UIImage *img = RSImageForIcon(iconUrl);
+                if (img) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        // ячейка могла уйти в переиспользование — проверяем категорию
+                        NSIndexPath *cur = [_table indexPathForCell:cell];
+                        if (cur && cur.row < (NSInteger)_cats.count &&
+                            [catName isEqualToString:[_cats objectAtIndex:cur.row]]) {
+                            badge.image = img;
+                            letter.hidden = YES;
+                        }
+                    });
+                }
+            });
+        }
+    }
+
     return cell;
 }
 

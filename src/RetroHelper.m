@@ -4,6 +4,8 @@
 
 #define LOG_PATH "/var/mobile/Media/Downloads/RetroStore/install.log"
 #define DL_DIR   "/var/mobile/Media/Downloads/RetroStore/"
+#define PLIST_DIR  "/var/mobile/Library/RetroStore"
+#define PLIST_PATH PLIST_DIR "/installed.plist"
 
 static void wlog(NSString *line) {
     FILE *f = fopen(LOG_PATH, "w");
@@ -21,12 +23,22 @@ static void alog(NSString *line) {
     }
 }
 
+// Записывает установленную версию: появляется метка «УСТАНОВЛЕНО»
+static void markInstalled(NSString *key, NSString *ver) {
+    if (!key || key.length == 0 || !ver || ver.length == 0) return;
+    system("mkdir -p " PLIST_DIR);
+    NSMutableDictionary *d = [NSMutableDictionary dictionaryWithContentsOfFile:@PLIST_PATH];
+    if (!d) d = [NSMutableDictionary dictionary];
+    [d setObject:ver forKey:key];
+    [d writeToFile:@PLIST_PATH atomically:YES];
+    alog([NSString stringWithFormat:@"helper: в installed.plist записано %@ = %@", key, ver]);
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         setuid(0);
         setgid(0);
 
-        // Лог пишем всегда и сразу — даже если дальше что-то не так
         if (argc < 2) { wlog(@"helper: нет аргумента (не передан файл)"); return 2; }
 
         NSString *path = [NSString stringWithUTF8String:argv[1]];
@@ -55,18 +67,26 @@ int main(int argc, char **argv) {
             return 4;
         }
 
-        NSString *full = [NSString stringWithFormat:@"%@ >> '%@' 2>&1", cmd, @LOG_PATH];
-        int rc = system([full UTF8String]);
+        int rc = system([cmd UTF8String]);
 
         NSString *log = [NSString stringWithContentsOfFile:@LOG_PATH
                                                   encoding:NSUTF8StringEncoding error:nil];
         BOOL ok = (rc == 0);
         if ([ext isEqualToString:@"ipa"]) {
-            ok = ok && log && [log rangeOfString:@"successfully"].location != NSNotFound;
+            ok = ok && log && [log rangeOfString:@"successfully" options:NSCaseInsensitiveSearch].location != NSNotFound;
         }
 
         if (ok) {
-            system("/usr/bin/uicache -a >/dev/null 2>&1");
+            // Обновляем кэш иконок, чтобы приложение появилось сразу
+            NSString *uic = [NSString stringWithFormat:@"/usr/bin/uicache -a >> '%@' 2>&1", @LOG_PATH];
+            int uirc = system([uic UTF8String]);
+            alog([NSString stringWithFormat:@"helper: uicache rc=%d", uirc]);
+
+            // argv[2] — идентификатор, argv[3] — версия
+            if (argc >= 4) {
+                markInstalled([NSString stringWithUTF8String:argv[2]],
+                              [NSString stringWithUTF8String:argv[3]]);
+            }
             alog(@"helper: установка завершена успешно");
             return 0;
         }

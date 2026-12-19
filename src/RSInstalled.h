@@ -48,7 +48,7 @@ __attribute__((unused)) static BOOL RSVersionsSame(NSString *a, NSString *b) {
 }
 
 // Картинка по ссылке: сначала оригинал, при неудаче — зеркало jsDelivr.
-// Это чинит случай, когда телефон не открывает raw.githubusercontent.com
+// raw: .../user/repo/branch/path  ->  jsDelivr: .../gh/user/repo@branch/path
 __attribute__((unused)) static UIImage *RSImageForIcon(NSString *urlString) {
     if (!urlString || urlString.length < 5) return nil;
 
@@ -58,17 +58,19 @@ __attribute__((unused)) static UIImage *RSImageForIcon(NSString *urlString) {
     NSRange r = [urlString rangeOfString:@"raw.githubusercontent.com/"];
     if (r.location == NSNotFound) return nil;
 
-    // raw: .../ПОЛЬЗОВАТЕЛЬ/РЕПО/ВЕТКА/путь -> jsDelivr: .../gh/ПОЛЬЗОВАТЕЛЬ/РЕПО@ВЕТКА/путь
     NSString *rest = [urlString substringFromIndex:NSMaxRange(r)];
     NSArray *parts = [rest componentsSeparatedByString:@"/"];
+    // parts: ПОЛЬЗОВАТЕЛЬ / РЕПО / ВЕТКА / путь
     if (parts.count < 4) return nil;
 
-    NSMutableArray *tail = [NSMutableArray array];
-    for (NSUInteger i = 2; i < parts.count; i++) [tail addObject:[parts objectAtIndex:i]];
+    NSMutableArray *pathParts = [NSMutableArray array];
+    for (NSUInteger i = 3; i < parts.count; i++) [pathParts addObject:[parts objectAtIndex:i]];
+    if (pathParts.count == 0) return nil;
 
-    NSString *mirror = [NSString stringWithFormat:@"https://cdn.jsdelivr.net/gh/%@/@%@/%@",
+    NSString *mirror = [NSString stringWithFormat:@"https://cdn.jsdelivr.net/gh/%@/%@@%@/%@",
                         [parts objectAtIndex:0],
                         [parts objectAtIndex:1],
-                        [tail componentsJoinedByString:@"/"]];
+                        [parts objectAtIndex:2],
+                        [pathParts componentsJoinedByString:@"/"]];
     return [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:mirror]]];
 }
