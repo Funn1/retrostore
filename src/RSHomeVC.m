@@ -181,6 +181,21 @@ static UIColor *RSNavIconColor(void) {
     [searchBtn release];
 }
 
+// Окно «о программе и сборке» — открывается кнопкой «три точки»
+- (void)showAbout {
+    NSString *ver = [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleVersion"];
+    NSString *msg = [NSString stringWithFormat:
+                     @"RetroStore — магазин приложений для iOS 6.\nАвтор: Funn\nВерсия сборки: %@",
+                     ver ? ver : @"1.0"];
+    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"О программе"
+                                                    message:msg
+                                               delegate:nil
+                                      cancelButtonTitle:@"Закрыть"
+                                      otherButtonTitles:nil];
+    [alert show];
+    [alert release];
+}
+
 - (void)catalogUpdated:(NSNotification *)n {
     [self refresh];
 }
