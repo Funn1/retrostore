@@ -144,6 +144,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     if (iconUrl && iconUrl.length > 5) {
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:iconUrl]]];
+            RSLogLine([NSString stringWithFormat:@"иконка карточки: %@ -> %@", iconUrl, img ? @"загрузилась" : @"НЕ загрузилась"]);
             if (img) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     icon.image = img;

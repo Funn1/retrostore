@@ -1,84 +1,53 @@
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#include <stdio.h>
 
-// Что уже установлено: имя бандла / bundle id -> версия
+// Версии установленных приложений: /var/mobile/Library/RetroStore/installed.plist
+#define RS_INSTALLED_PLIST @"/var/mobile/Library/RetroStore/installed.plist"
 
-static NSDictionary *RSInstalledAppsMap(void) {
-    static NSDictionary *cache = nil;
-    static NSDate *cacheDate = nil;
-    static BOOL started = NO;
-
-    // Пересчитываем не чаще одного раза в 30 секунд
-    if (started && cache && [cacheDate timeIntervalSinceNow] > -30.0) return cache;
-    started = YES;
-
-    NSMutableDictionary *res = [NSMutableDictionary dictionary];
-    NSFileManager *fm = [NSFileManager defaultManager];
-
-    NSArray *roots = [NSArray arrayWithObjects:
-                      @"/var/mobile/Applications",
-                      @"/Applications",
-                      nil];
-
-    for (NSString *rootPath in roots) {
-        NSArray *dirs = [fm contentsOfDirectoryAtPath:rootPath error:nil];
-        for (NSString *d in dirs) {
-            NSString *dir = [rootPath stringByAppendingPathComponent:d];
-            BOOL isDir = NO;
-            if (![fm fileExistsAtPath:dir isDirectory:&isDir] || !isDir) continue;
-
-            NSArray *items = [fm contentsOfDirectoryAtPath:dir error:nil];
-            for (NSString *it in items) {
-                if (![it hasSuffix:@".app"]) continue;
-                NSString *plist = [[dir stringByAppendingPathComponent:it]
-                                   stringByAppendingPathComponent:@"Info.plist"];
-                NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:plist];
-                if (!info) continue;
-
-                NSString *ver = [info objectForKey:@"CFBundleShortVersionString"];
-                if (!ver) ver = [info objectForKey:@"CFBundleVersion"];
-                if (!ver) continue;
-
-                NSString *bid = [info objectForKey:@"CFBundleIdentifier"];
-                if (bid) [res setObject:ver forKey:bid];
-
-                NSString *name = [info objectForKey:@"CFBundleDisplayName"];
-                if (!name) name = [info objectForKey:@"CFBundleName"];
-                if (name) [res setObject:ver forKey:name];
-            }
-        }
-    }
-
-    cache = res;
-    cacheDate = [NSDate date];
-    return cache;
-}
-
+// Возвращает установленную версию приложения (по bundle id или имени),
+// nil — если приложение не установлено
 static NSString *RSInstalledVersionForApp(NSDictionary *app) {
-    if (!app) return nil;
-    NSDictionary *m = RSInstalledAppsMap();
+    NSString *bid = [app objectForKey:@"bundleId"];
+    NSString *name = [app objectForKey:@"name"];
+    if ((!bid || bid.length == 0) && (!name || name.length == 0)) return nil;
 
-    // Если в каталоге указан bundle id — это самый точный способ
-    NSString *bid = [app objectForKey:@"bundle"];
+    NSDictionary *installed = [NSDictionary dictionaryWithContentsOfFile:RS_INSTALLED_PLIST];
+    if (!installed) return nil;
+
+    NSString *key = (bid && bid.length > 0) ? bid : name;
+    NSString *ver = [installed objectForKey:key];
+    if (ver && ver.length > 0) return ver;
+
+    // запасной поиск по имени, если писали под другим ключом
     if (bid && bid.length > 0) {
-        NSString *v = [m objectForKey:bid];
-        if (v) return v;
+        ver = [installed objectForKey:name];
+        if (ver && ver.length > 0) return ver;
     }
-
-    NSString *n = [app objectForKey:@"name"];
-    return n ? [m objectForKey:n] : nil;
+    return nil;
 }
 
-// Версии совпадают, если числовые части до первого расхождения равны
-// (3.5.0-stable == 3.5.0, но 3.5 != 3.6)
+// Сравнение версий: "1.2.3" против "1.2" и т. п. — по частям через точку
 static BOOL RSVersionsSame(NSString *a, NSString *b) {
     if (!a || !b) return NO;
     if ([a isEqualToString:b]) return YES;
+
     NSArray *pa = [a componentsSeparatedByString:@"."];
     NSArray *pb = [b componentsSeparatedByString:@"."];
-    NSUInteger n = (pa.count < pb.count) ? pa.count : pb.count;
+    NSUInteger n = (pa.count > pb.count) ? pa.count : pb.count;
     for (NSUInteger i = 0; i < n; i++) {
-        if ((int)[[pa objectAtIndex:i] intValue] != (int)[[pb objectAtIndex:i] intValue])
-            return NO;
+        int va = 0, vb = 0;
+        if (i < pa.count) va = [[pa objectAtIndex:i] intValue];
+        if (i < pb.count) vb = [[pb objectAtIndex:i] intValue];
+        if (va != vb) return NO;
     }
     return YES;
+}
+
+// Диагностика: пишет строку в лог приложения, читается по SSH
+static void RSLogLine(NSString *line) {
+    NSString *p = @"/var/mobile/Media/Downloads/RetroStore/app.log";
+    NSString *out = [NSString stringWithFormat:@"%@\n", line];
+    FILE *f = fopen([p UTF8String], "a");
+    if (f) { fprintf(f, "%s", [out UTF8String]); fclose(f); }
 }
