@@ -4,6 +4,7 @@
 #import <objc/runtime.h>
 #import <dlfcn.h>
 #import "RSInstalled.h"
+#import "RSTheme.h"
 
 @interface RSAppDetailVC () <UIAlertViewDelegate>
 @end
@@ -188,7 +189,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
     scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     scroll.alwaysBounceVertical = YES;
-    scroll.backgroundColor = [UIColor whiteColor];
+    scroll.backgroundColor = [RSTheme pageBackground];
     self.view = scroll;
     [scroll release];
 }
@@ -196,22 +197,28 @@ static id RSURLRequestWithURL(NSURL *url) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     CGFloat w = 320;
+    BOOL modern = [RSTheme isModern];
 
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 210)];
     [self.view addSubview:header];
     [header release];
 
-    CAGradientLayer *grad = [CAGradientLayer layer];
-    grad.frame = CGRectMake(0, 0, w, 210);
-    grad.colors = [NSArray arrayWithObjects:
-                   (id)[UIColor colorWithRed:0.13 green:0.42 blue:0.83 alpha:1.0].CGColor,
-                   (id)[UIColor colorWithRed:0.05 green:0.22 blue:0.55 alpha:1.0].CGColor, nil];
-    [self.view.layer insertSublayer:grad atIndex:0];
+    if (modern) {
+        // iOS 27: плоская белая шапка вместо градиента
+        header.backgroundColor = [UIColor whiteColor];
+    } else {
+        CAGradientLayer *grad = [CAGradientLayer layer];
+        grad.frame = CGRectMake(0, 0, w, 210);
+        grad.colors = [NSArray arrayWithObjects:
+                       (id)[UIColor colorWithRed:0.13 green:0.42 blue:0.83 alpha:1.0].CGColor,
+                       (id)[UIColor colorWithRed:0.05 green:0.22 blue:0.55 alpha:1.0].CGColor, nil];
+        [self.view.layer insertSublayer:grad atIndex:0];
+    }
 
     UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(20, 32, 80, 80)];
-    icon.layer.cornerRadius = 16.0;
+    icon.layer.cornerRadius = modern ? 22.0 : 16.0; // в новой теме — сильнее скругление
     icon.clipsToBounds = YES;
-    icon.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.25];
+    icon.backgroundColor = [UIColor colorWithWhite:0.85 alpha:1.0];
     NSString *iconUrl = [_app objectForKey:@"icon"];
     if (iconUrl && iconUrl.length > 5) {
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -229,7 +236,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(114, 36, w - 134, 24)];
     name.text = [_app objectForKey:@"name"];
     name.font = [UIFont boldSystemFontOfSize:19];
-    name.textColor = [UIColor whiteColor];
+    name.textColor = modern ? [RSTheme primaryText] : [UIColor whiteColor];
     name.backgroundColor = [UIColor clearColor];
     [self.view addSubview:name];
     [name release];
@@ -237,7 +244,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(114, 62, w - 134, 18)];
     meta.text = [NSString stringWithFormat:@"%@ · %@", [_app objectForKey:@"version"], [_app objectForKey:@"size"]];
     meta.font = [UIFont systemFontOfSize:13];
-    meta.textColor = [UIColor colorWithWhite:0.9 alpha:1.0];
+    meta.textColor = modern ? [RSTheme secondaryText] : [UIColor colorWithWhite:0.9 alpha:1.0];
     meta.backgroundColor = [UIColor clearColor];
     [self.view addSubview:meta];
     [meta release];
@@ -245,15 +252,21 @@ static id RSURLRequestWithURL(NSURL *url) {
     UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(114, 82, w - 134, 18)];
     cat.text = [_app objectForKey:@"category"];
     cat.font = [UIFont systemFontOfSize:13];
-    cat.textColor = [UIColor colorWithWhite:0.75 alpha:1.0];
+    cat.textColor = modern ? [RSTheme secondaryText] : [UIColor colorWithWhite:0.75 alpha:1.0];
     cat.backgroundColor = [UIColor clearColor];
     [self.view addSubview:cat];
     [cat release];
 
-    // Кнопка: компактнее прежней — текст 13pt вместо 16pt
+    // Кнопка: компактная, в новой теме — плоская синяя
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeRoundedRect];
     btn.frame = CGRectMake(114, 116, 150, 34);
     btn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
+    if (modern) {
+        btn.backgroundColor = [RSTheme accentColor];
+        btn.layer.cornerRadius = 8.0;
+        btn.layer.masksToBounds = YES;
+        [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    }
     [btn setTitle:@"СКАЧАТЬ" forState:UIControlStateNormal];
     [btn addTarget:self action:@selector(downloadTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:btn];
@@ -271,7 +284,9 @@ static id RSURLRequestWithURL(NSURL *url) {
         st.text = actual
             ? [NSString stringWithFormat:@"Установлена версия %@", instVer]
             : [NSString stringWithFormat:@"Установлена %@ · доступно обновление", instVer];
-        st.textColor = actual ? [UIColor colorWithWhite:0.8 alpha:1.0] : [UIColor yellowColor];
+        st.textColor = actual
+            ? (modern ? [RSTheme secondaryText] : [UIColor colorWithWhite:0.8 alpha:1.0])
+            : (modern ? [RSTheme accentColor] : [UIColor yellowColor]);
         [self.view addSubview:st];
         [st release];
     }
@@ -286,7 +301,7 @@ static id RSURLRequestWithURL(NSURL *url) {
         UILabel *shotsTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, y, w - 32, 22)];
         shotsTitle.text = @"Скриншоты";
         shotsTitle.font = [UIFont boldSystemFontOfSize:16];
-        shotsTitle.textColor = [UIColor colorWithWhite:0.3 alpha:1.0];
+        shotsTitle.textColor = [RSTheme primaryText];
         [self.view addSubview:shotsTitle];
         [shotsTitle release];
 
@@ -296,14 +311,14 @@ static id RSURLRequestWithURL(NSURL *url) {
         UIScrollView *shotsScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y, w, cellH + 4)];
         shotsScroll.showsHorizontalScrollIndicator = NO;
         shotsScroll.contentSize = CGSizeMake(16 + _shots.count * (cellW + gap), cellH);
-        shotsScroll.backgroundColor = [UIColor whiteColor];
+        shotsScroll.backgroundColor = [RSTheme pageBackground];
         [self.view addSubview:shotsScroll];
         [shotsScroll release];
 
         for (int i = 0; i < (int)_shots.count; i++) {
             UIImageView *shot = [[UIImageView alloc] initWithFrame:CGRectMake(16 + i * (cellW + gap), 2, cellW, cellH)];
             shot.tag = 500 + i;
-            shot.layer.cornerRadius = 8.0;
+            shot.layer.cornerRadius = modern ? 12.0 : 8.0;
             shot.clipsToBounds = YES;
             shot.backgroundColor = [UIColor colorWithWhite:0.92 alpha:1.0];
             shot.contentMode = UIViewContentModeScaleAspectFill;
@@ -325,7 +340,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     UILabel *descTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, y, w - 32, 22)];
     descTitle.text = @"Описание";
     descTitle.font = [UIFont boldSystemFontOfSize:16];
-    descTitle.textColor = [UIColor colorWithWhite:0.3 alpha:1.0];
+    descTitle.textColor = [RSTheme primaryText];
     [self.view addSubview:descTitle];
     [descTitle release];
 
@@ -335,7 +350,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     desc.text = [_app objectForKey:@"desc"];
     if (!desc.text || desc.text.length == 0) desc.text = @"Описание отсутствует.";
     desc.font = [UIFont systemFontOfSize:14];
-    desc.textColor = [UIColor colorWithWhite:0.35 alpha:1.0];
+    desc.textColor = [RSTheme secondaryText];
     desc.numberOfLines = 0;
     desc.lineBreakMode = NSLineBreakByWordWrapping;
     CGFloat h = [desc sizeThatFits:CGSizeMake(w - 32, CGFLOAT_MAX)].height;
@@ -351,7 +366,7 @@ static id RSURLRequestWithURL(NSURL *url) {
         UILabel *devTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, y, w - 32, 22)];
         devTitle.text = @"Разработчик";
         devTitle.font = [UIFont boldSystemFontOfSize:16];
-        devTitle.textColor = [UIColor colorWithWhite:0.3 alpha:1.0];
+        devTitle.textColor = [RSTheme primaryText];
         [self.view addSubview:devTitle];
         [devTitle release];
 
@@ -360,7 +375,7 @@ static id RSURLRequestWithURL(NSURL *url) {
         UILabel *devLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, y, w - 32, 20)];
         devLabel.text = dev;
         devLabel.font = [UIFont systemFontOfSize:14];
-        devLabel.textColor = [UIColor colorWithWhite:0.35 alpha:1.0];
+        devLabel.textColor = [RSTheme secondaryText];
         devLabel.numberOfLines = 0;
         devLabel.lineBreakMode = NSLineBreakByWordWrapping;
         CGFloat devH = [devLabel sizeThatFits:CGSizeMake(w - 32, CGFLOAT_MAX)].height;

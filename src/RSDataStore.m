@@ -77,10 +77,16 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
     NSMutableArray *lines = [NSMutableArray array];
 
     for (NSDictionary *a in _apps) {
+        NSString *catVer = [a objectForKey:@"version"];
+        if (!catVer || catVer.length == 0) continue;
+
         NSString *instVer = RSInstalledVersionForApp(a);
-        if (instVer && ![RSVersionsSame(instVer, [a objectForKey:@"version"])]) {
+        if (!instVer) continue;
+
+        // Версии различаются — есть обновление
+        if ([instVer caseInsensitiveCompare:catVer] != NSOrderedSame) {
             [lines addObject:[NSString stringWithFormat:@"%@ — новая версия %@ (у вас %@)",
-                              [a objectForKey:@"name"], [a objectForKey:@"version"], instVer]];
+                              [a objectForKey:@"name"], catVer, instVer]];
         }
     }
 

@@ -1,6 +1,7 @@
 #import "RSHomeVC.h"
 #import "RSDataStore.h"
 #import "RSAppDetailVC.h"
+#import "RSTheme.h"
 
 #pragma mark - Кэш картинок (общий для всех списков)
 
@@ -46,7 +47,7 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
+    self.view.backgroundColor = [RSTheme pageBackground];
 
     _pendingIcons = [[NSMutableDictionary alloc] init];
 
@@ -73,13 +74,13 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
     _table.dataSource = self;
     _table.separatorColor = [UIColor colorWithRed:0.88 green:0.89 blue:0.91 alpha:1.0];
     _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _table.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
+    _table.backgroundColor = [RSTheme pageBackground];
     [self.view addSubview:_table];
     [_table release];
 
     // Шапка со слайдером — владеем ею сами, таблице только отдаём показывать
     _header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 210)];
-    _header.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
+    _header.backgroundColor = [RSTheme pageBackground];
 
     _slider = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, w, 180)];
     _slider.pagingEnabled = YES;
@@ -90,7 +91,7 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
     [_slider release];
 
     _dots = [[UIPageControl alloc] initWithFrame:CGRectMake(0, 182, w, 20)];
-    _dots.currentPageIndicatorTintColor = [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
+    _dots.currentPageIndicatorTintColor = [RSTheme accentColor];
     [_header addSubview:_dots];
     [_dots release];
 
@@ -100,7 +101,7 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
 
     // Шапка поиска: строка с кнопкой «Отмена»
     _searchHeader = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 44)];
-    _searchHeader.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
+    _searchHeader.backgroundColor = [RSTheme pageBackground];
 
     _search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, w, 44)];
     _search.placeholder = @"Поиск приложений";
@@ -116,7 +117,7 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
 
     _empty = [[UILabel alloc] initWithFrame:CGRectMake(0, 120, w, 60)];
     _empty.textAlignment = NSTextAlignmentCenter;
-    _empty.textColor = [UIColor grayColor];
+    _empty.textColor = [RSTheme secondaryText];
     _empty.hidden = YES;
     [self.view addSubview:_empty];
     [_empty release];
@@ -125,10 +126,25 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
                                              selector:@selector(catalogUpdated:)
                                                  name:RSCatalogUpdatedNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(themeChanged:)
+                                                 name:RSThemeChangedNotification
+                                               object:nil];
     [self refresh];
 }
 
 - (void)catalogUpdated:(NSNotification *)n {
+    [self refresh];
+}
+
+- (void)themeChanged:(NSNotification *)n {
+    // Фон и акценты обновляем сразу, слайдеры пересоберутся в refresh
+    self.view.backgroundColor = [RSTheme pageBackground];
+    _table.backgroundColor = [RSTheme pageBackground];
+    _header.backgroundColor = [RSTheme pageBackground];
+    _searchHeader.backgroundColor = [RSTheme pageBackground];
+    _dots.currentPageIndicatorTintColor = [RSTheme accentColor];
+    _empty.textColor = [RSTheme secondaryText];
     [self refresh];
 }
 
@@ -162,15 +178,20 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
         UIView *slide = [[UIView alloc] initWithFrame:CGRectMake(w * i, 0, w, 180)];
         slide.tag = i + 1;
 
-        CAGradientLayer *grad = [CAGradientLayer layer];
-        grad.frame = slide.bounds;
-        grad.colors = [NSArray arrayWithObjects:
-                       (id)[UIColor colorWithRed:0.13 green:0.42 blue:0.83 alpha:1.0].CGColor,
-                       (id)[UIColor colorWithRed:0.05 green:0.22 blue:0.55 alpha:1.0].CGColor, nil];
-        [slide.layer insertSublayer:grad atIndex:0];
+        if ([RSTheme isModern]) {
+            // iOS 27: плоский слайд цвета акцента, без градиента
+            slide.backgroundColor = [RSTheme accentColor];
+        } else {
+            CAGradientLayer *grad = [CAGradientLayer layer];
+            grad.frame = slide.bounds;
+            grad.colors = [NSArray arrayWithObjects:
+                           (id)[UIColor colorWithRed:0.13 green:0.42 blue:0.83 alpha:1.0].CGColor,
+                           (id)[UIColor colorWithRed:0.05 green:0.22 blue:0.55 alpha:1.0].CGColor, nil];
+            [slide.layer insertSublayer:grad atIndex:0];
+        }
 
         UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(w - 92, 40, 72, 72)];
-        icon.layer.cornerRadius = 14.0;
+        icon.layer.cornerRadius = [RSTheme isModern] ? 17.0 : 14.0;
         icon.clipsToBounds = YES;
         icon.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.25];
         [self loadImage:[app objectForKey:@"icon"] intoView:icon];
@@ -371,7 +392,7 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
         UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(76, 54, 150, 14)];
         cat.tag = 4;
         cat.font = [UIFont systemFontOfSize:12];
-        cat.textColor = [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
+        cat.textColor = [RSTheme accentColor];
         cat.backgroundColor = [UIColor clearColor];
         [cell.contentView addSubview:cat];
         [cat release];
@@ -380,7 +401,7 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
         btn.frame = CGRectMake(cell.contentView.bounds.size.width - 92, 20, 80, 32);
         btn.tag = 5;
         btn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
-        [btn setTitleColor:[UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0] forState:UIControlStateNormal];
+        [btn setTitleColor:[RSTheme accentColor] forState:UIControlStateNormal];
         [btn setTitle:@"ОТКРЫТЬ" forState:UIControlStateNormal];
         [cell.contentView addSubview:btn];
     }
@@ -395,7 +416,9 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
     UILabel *cat = (UILabel *)[cell viewWithTag:4];
 
     name.text = [app objectForKey:@"name"];
+    name.textColor = [RSTheme primaryText];
     meta.text = [NSString stringWithFormat:@"%@ · %@", [app objectForKey:@"version"], [app objectForKey:@"size"]];
+    meta.textColor = [RSTheme secondaryText];
     cat.text = [app objectForKey:@"category"];
     [self loadImage:[app objectForKey:@"icon"] intoView:icon];
 

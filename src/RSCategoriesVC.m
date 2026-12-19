@@ -2,6 +2,7 @@
 #import "RSDataStore.h"
 #import "RSAppListVC.h"
 #import "RSInstalled.h"
+#import "RSTheme.h"
 
 @implementation RSCategoriesVC {
     UITableView *_table;
@@ -104,24 +105,54 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor whiteColor];
+
+    // Тема применяется при каждом запуске — отсюда она разъезжается по всему приложению
+    [RSTheme applyAppearance];
+
+    self.view.backgroundColor = [RSTheme pageBackground];
 
     _table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
     _table.delegate = self;
     _table.dataSource = self;
     _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _table.backgroundColor = [RSTheme pageBackground];
     [self.view addSubview:_table];
     [_table release];
+
+    // Кнопка настроек в шапке: до вкладки в нижней панели доберёмся отдельно,
+    // чтобы не трогать RSHomeVC и ничего там не сломать
+    self.navigationItem.rightBarButtonItem = [[[UIBarButtonItem alloc]
+        initWithTitle:@"Настройки"
+        style:UIBarButtonItemStyleBordered
+        target:self
+        action:@selector(openSettings)] autorelease];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(updated:)
                                                  name:RSCatalogUpdatedNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(themeChanged:)
+                                                 name:RSThemeChangedNotification
+                                               object:nil];
     [self refresh];
+}
+
+- (void)openSettings {
+    RSThemeSettingsVC *vc = [[RSThemeSettingsVC alloc] init];
+    [self.navigationController pushViewController:vc animated:YES];
+    [vc release];
 }
 
 - (void)updated:(NSNotification *)n {
     [self refresh];
+}
+
+- (void)themeChanged:(NSNotification *)n {
+    // Фон обновляем сразу, полный вид новой темы — после перезапуска
+    self.view.backgroundColor = [RSTheme pageBackground];
+    _table.backgroundColor = [RSTheme pageBackground];
+    [_table reloadData];
 }
 
 - (void)refresh {
@@ -257,6 +288,10 @@
 
     UILabel *title = (UILabel *)[cell viewWithTag:11];
     title.text = cat;
+    title.textColor = [RSTheme primaryText];
+
+    cell.backgroundColor = [UIColor whiteColor];
+    cell.detailTextLabel.textColor = [RSTheme secondaryText];
 
     int count;
     if (_group == nil) {
