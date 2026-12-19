@@ -105,11 +105,13 @@ static UIColor *RSIconColor(void) {
     return YES;
 }
 
-// Пересоздаём элементы вкладок в цвете активной темы — вызывается на смене темы
+// Пересоздаём элементы вкладок в цвете активной темы — вызывается на смене темы.
+// Берём именно корневой экран стека (первый в viewControllers), а не topViewController:
+// тот меняется при переходах вглубь, и иконка уехала бы не на тот экран
 - (void)rebuildTabItems {
-    RSHomeVC *home = (RSHomeVC *)self.homeNav.rootViewController;
-    RSCategoriesVC *cats = (RSCategoriesVC *)self.catNav.rootViewController;
-    RSThemeSettingsVC *settings = (RSThemeSettingsVC *)self.setNav.rootViewController;
+    UIViewController *home     = [[self.homeNav viewControllers] objectAtIndex:0];
+    UIViewController *cats      = [[self.catNav  viewControllers] objectAtIndex:0];
+    UIViewController *settings  = [[self.setNav  viewControllers] objectAtIndex:0];
 
     UITabBarItem *t1 = [[UITabBarItem alloc] initWithTitle:@"Обзор" image:RSDrawHouseIcon(RSIconColor()) tag:0];
     home.tabBarItem = t1;
