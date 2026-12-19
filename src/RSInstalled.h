@@ -5,9 +5,7 @@
 // Версии установленных приложений: /var/mobile/Library/RetroStore/installed.plist
 #define RS_INSTALLED_PLIST @"/var/mobile/Library/RetroStore/installed.plist"
 
-// Возвращает установленную версию приложения (по bundle id или имени),
-// nil — если приложение не установлено
-static NSString *RSInstalledVersionForApp(NSDictionary *app) {
+__attribute__((unused)) static NSString *RSInstalledVersionForApp(NSDictionary *app) {
     NSString *bid = [app objectForKey:@"bundleId"];
     NSString *name = [app objectForKey:@"name"];
     if ((!bid || bid.length == 0) && (!name || name.length == 0)) return nil;
@@ -27,8 +25,7 @@ static NSString *RSInstalledVersionForApp(NSDictionary *app) {
     return nil;
 }
 
-// Сравнение версий: "1.2.3" против "1.2" и т. п. — по частям через точку
-static BOOL RSVersionsSame(NSString *a, NSString *b) {
+__attribute__((unused)) static BOOL RSVersionsSame(NSString *a, NSString *b) {
     if (!a || !b) return NO;
     if ([a isEqualToString:b]) return YES;
 
@@ -44,8 +41,7 @@ static BOOL RSVersionsSame(NSString *a, NSString *b) {
     return YES;
 }
 
-// Диагностика: пишет строку в лог приложения, читается по SSH
-static void RSLogLine(NSString *line) {
+__attribute__((unused)) static void RSLogLine(NSString *line) {
     NSString *p = @"/var/mobile/Media/Downloads/RetroStore/app.log";
     NSString *out = [NSString stringWithFormat:@"%@\n", line];
     FILE *f = fopen([p UTF8String], "a");
