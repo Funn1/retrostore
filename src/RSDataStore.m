@@ -1,6 +1,5 @@
 #import "RSDataStore.h"
 #import "RSInstalled.h"
-#include <string.h>
 
 NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 
@@ -45,25 +44,6 @@ static NSData *RSFetchURL(NSString *urlString) {
     alog([NSString stringWithFormat:@"catalog: ошибка %@ (код %ld)",
           err.localizedDescription ? err.localizedDescription : @"нет описания", (long)err.code]);
     return nil;
-}
-
-// Кодирование для подстановки в адрес (своё, без депрекейшенов)
-static NSString *RSEscape(NSString *s) {
-    static const char *ok = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~";
-    NSMutableString *out = [NSMutableString string];
-    NSData *bytes = [s dataUsingEncoding:NSUTF8StringEncoding];
-    const unsigned char *p = (const unsigned char *)[bytes bytes];
-    NSUInteger n = [bytes length];
-    NSUInteger i;
-    for (i = 0; i < n; i++) {
-        unsigned char c = p[i];
-        if (c < 128 && strchr(ok, c) != NULL) {
-            [out appendFormat:@"%c", c];
-        } else {
-            [out appendFormat:@"%%%02X", c];
-        }
-    }
-    return out;
 }
 
 // АВТОПОДХВАТ ОБЛАКОВ: ссылку «поделиться» превращаем в прямую.
