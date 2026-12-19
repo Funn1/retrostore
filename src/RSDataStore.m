@@ -58,7 +58,7 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 
 // Мгновенный старт: каталог с прошлого запуска с диска
 - (void)loadCache {
-    NSDictionary *cache = [NSDictionary dictionaryWithContentsOfFile:@CATALOG_CACHE];
+    NSDictionary *cache = [NSDictionary dictionaryWithContentsOfFile:CATALOG_CACHE];
     if (!cache) return;
 
     NSData *data = [NSData dataWithContentsOfFile:[cache objectForKey:@"data"]];
@@ -82,7 +82,7 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
             if ([parsed isKindOfClass:[NSArray class]] && parsed.count > 0) {
                 // Сохраняем копию для мгновенного старта в следующий раз
                 system("mkdir -p /var/mobile/Library/RetroStore");
-                [data writeToFile:@CATALOG_CACHE atomically:YES];
+                [data writeToFile:CATALOG_CACHE atomically:YES];
 
                 dispatch_async(dispatch_get_main_queue(), ^{
                     [self->_apps release];
