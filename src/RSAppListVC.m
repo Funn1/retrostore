@@ -6,12 +6,28 @@
 
 #define kCellID @"RSAppCell"
 
+// Каталог: тот же apps.json, что и в RSDataStore (сначала main, потом master)
+#define kCatalogURL1 @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
+#define kCatalogURL2 @"https://raw.githubusercontent.com/Funn1/retrostore-web/master/apps.json"
+
 @implementation RSAppListVC {
     NSString *_category;
     NSArray *_apps;
     UITableView *_table;
 }
 
+// Старый инициализатор: приложения экран загрузит сам из каталога
+- (id)initWithCategory:(NSString *)category {
+    self = [super initWithNibName:nil bundle:nil];
+    if (self) {
+        _category = [category retain];
+        _apps = nil;
+        self.title = category;
+    }
+    return self;
+}
+
+// Новый вариант: если где-то список уже передан руками
 - (id)initWithCategory:(NSString *)category apps:(NSArray *)apps {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
@@ -55,6 +71,46 @@
     _table.contentInset = UIEdgeInsetsMake(8, 0, 8, 0);
     [self.view addSubview:_table];
     [_table release];
+
+    // Список не передали извне — грузим каталог сами
+    if (!_apps) [self loadAppsFromCatalog];
+}
+
+// Загрузка apps.json и фильтрация по категории
+- (void)loadAppsFromCatalog {
+    NSString *cat = _category;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSData *data = [NSData dataWithContentsOfURL:[NSURL URLWithString:kCatalogURL1]];
+        if (!data) data = [NSData dataWithContentsOfURL:[NSURL URLWithString:kCatalogURL2]];
+
+        NSMutableArray *found = [NSMutableArray array];
+        if (data) {
+            id obj = nil;
+            @try {
+                obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            } @catch (NSException *e) {
+                obj = nil;
+            }
+            if ([obj isKindOfClass:[NSArray class]]) {
+                for (NSDictionary *app in obj) {
+                    if (![app isKindOfClass:[NSDictionary class]]) continue;
+                    if (!cat || cat.length == 0) {
+                        [found addObject:app];
+                    } else if ([[app objectForKey:@"category"] isEqualToString:cat]) {
+                        [found addObject:app];
+                    }
+                }
+            }
+        } else {
+            RSLogLine(@"RSAppListVC: не удалось скачать apps.json");
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [_apps release];
+            _apps = [found retain];
+            [_table reloadData];
+        });
+    });
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
