@@ -1,4 +1,5 @@
 #import "RSDataStore.h"
+#import "RSInstalled.h"
 
 NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 
@@ -71,6 +72,35 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
     }
 }
 
+// Проверка обновлений: сравниваем версии установленных приложений с каталогом
+- (void)checkUpdates {
+    NSMutableArray *lines = [NSMutableArray array];
+
+    for (NSDictionary *a in _apps) {
+        NSString *instVer = RSInstalledVersionForApp(a);
+        if (instVer && ![RSVersionsSame(instVer, [a objectForKey:@"version"])]) {
+            [lines addObject:[NSString stringWithFormat:@"%@ — новая версия %@ (у вас %@)",
+                              [a objectForKey:@"name"], [a objectForKey:@"version"], instVer]];
+        }
+    }
+
+    if (lines.count == 0) return;
+
+    NSString *msg = [lines componentsJoinedByString:@"\n"];
+
+    // Показываем чуть позже, чтобы алерт не встретил пользователя на первом кадре
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.8 * NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{
+        UIAlertView *al = [[UIAlertView alloc] initWithTitle:@"Доступны обновления"
+                                                     message:msg
+                                                    delegate:nil
+                                           cancelButtonTitle:@"Ок"
+                                           otherButtonTitles:nil];
+        [al show];
+        [al release];
+    });
+}
+
 // Свежий каталог из сети + сохранение кэша на диск
 - (void)loadCatalog {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -88,6 +118,7 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
                     [self->_apps release];
                     self->_apps = [parsed retain];
                     [[NSNotificationCenter defaultCenter] postNotificationName:RSCatalogUpdatedNotification object:nil];
+                    [self checkUpdates];
                 });
             }
         }

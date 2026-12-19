@@ -150,6 +150,7 @@ static id RSURLRequestWithURL(NSURL *url) {
 @implementation RSAppDetailVC {
     NSDictionary *_app;
     NSArray *_shots;
+    UIButton *_btn;
     UIView *_dlOverlay;          // затемнение с кружком скачивания
     RSCircleProgressView *_dlCircle;
     UIAlertView *_installAlert;
@@ -174,6 +175,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     [self cancelConnection];
     [_app release];
     [_shots release];
+    [_btn release];
     [_dlOverlay release];
     [_installAlert release];
     [_dlFile release];
@@ -255,6 +257,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     [btn setTitle:@"СКАЧАТЬ" forState:UIControlStateNormal];
     [btn addTarget:self action:@selector(downloadTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:btn];
+    _btn = [btn retain];
 
     // Статус установки: сравниваем установленную версию с версией из каталога
     NSString *instVer = RSInstalledVersionForApp(_app);
@@ -434,32 +437,28 @@ static id RSURLRequestWithURL(NSURL *url) {
     return s;
 }
 
-#pragma mark - Скачивание пакета (кружок как в App Store, потом автоустановка)
+#pragma mark - Скачивание пакета (один кружок, потом автоустановка)
 
 - (void)showDownloadOverlay {
-    if (_dlOverlay) return;
+    // На случай повторного вызова: старое затемнение убираем, чтобы кружок был один
+    [self removeDownloadOverlay];
 
-    UIView *ov = [[UIView alloc] initWithFrame:self.view.bounds];
+    UIView *ov = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
     ov.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     ov.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
     ov.userInteractionEnabled = YES; // перекрывает кнопку, чтобы не нажали повторно
 
     RSCircleProgressView *circle = [[RSCircleProgressView alloc] initWithFrame:CGRectMake(0, 0, 92, 92)];
-    circle.center = CGPointMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2 - 20);
-    circle.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
-                              UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    circle.center = CGPointMake(160, 220);
     [ov addSubview:circle];
     [circle release];
 
-    UILabel *cap = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 280, 20)];
+    UILabel *cap = [[UILabel alloc] initWithFrame:CGRectMake(0, 276, 320, 20)];
     cap.text = @"Скачивание…";
     cap.textAlignment = NSTextAlignmentCenter;
     cap.font = [UIFont systemFontOfSize:14];
     cap.textColor = [UIColor whiteColor];
     cap.backgroundColor = [UIColor clearColor];
-    cap.center = CGPointMake(self.view.bounds.size.width / 2, circle.center.y + 66);
-    cap.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
-                           UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
     [ov addSubview:cap];
     [cap release];
 
@@ -537,7 +536,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     _dlExpected = 0;
     _dlReceived = 0;
 
-    // Кружок вместо полосы — как в App Store
+    // Один кружок с процентами — как в App Store
     [self showDownloadOverlay];
 
     NSURL *url = [NSURL URLWithString:urlString];
@@ -784,12 +783,21 @@ static id RSURLRequestWithURL(NSURL *url) {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         int rc = system([cmd UTF8String]);
 
+        // Иконка появляется сразу, а не через минуту:
+        // uicache сбрасывает кэш иконок SpringBoard, и он подхватывает новое приложение
+        if (rc == 0) {
+            system("uicache");
+        }
+
         dispatch_async(dispatch_get_main_queue(), ^{
             [_installAlert dismissWithClickedButtonIndex:0 animated:YES];
             [_installAlert release];
             _installAlert = nil;
 
             if (rc == 0) {
+                // Кнопка сразу показывает, что приложение установлено
+                [_btn setTitle:@"УСТАНОВЛЕНО" forState:UIControlStateNormal];
+
                 [self showDelayedAlertWithTitle:@"Установлено!"
                                          message:@"Перезагрузить устройство сейчас?"
                                          buttons:[NSArray arrayWithObjects:@"Перезагрузить", @"Позже", nil]];
