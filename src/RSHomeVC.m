@@ -26,6 +26,56 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
     return img;
 }
 
+#pragma mark - Иконки шапки: лупа и три точки, два стиля
+
+static UIImage *RSDrawSearchIcon(UIColor *color, BOOL flat) {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
+    CGContextRef c = UIGraphicsGetCurrentContext();
+
+    if (flat) {
+        // Flat: тонкая контурная лупа
+        CGContextSetStrokeColorWithColor(c, color.CGColor);
+        CGContextSetLineWidth(c, 2.4);
+        CGContextSetLineCap(c, kCGLineCapRound);
+        CGContextAddEllipseInRect(c, CGRectMake(4, 4, 12, 12));
+        CGContextStrokePath(c);
+        CGContextMoveToPoint(c, 15.0, 15.0);
+        CGContextAddLineToPoint(c, 21.0, 21.0);
+        CGContextStrokePath(c);
+    } else {
+        // Классика: плотная заливка, как системные иконки iOS 6
+        CGContextSetFillColorWithColor(c, color.CGColor);
+        CGContextFillEllipseInRect(c, CGRectMake(4, 4, 12, 12));
+        CGContextSetStrokeColorWithColor(c, color.CGColor);
+        CGContextSetLineWidth(c, 4.0);
+        CGContextSetLineCap(c, kCGLineCapRound);
+        CGContextMoveToPoint(c, 15.0, 15.0);
+        CGContextAddLineToPoint(c, 21.0, 21.0);
+        CGContextStrokePath(c);
+    }
+
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return img;
+}
+
+static UIImage *RSDrawDotsIcon(UIColor *color) {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    CGContextSetFillColorWithColor(c, color.CGColor);
+    CGContextFillEllipseInRect(c, CGRectMake(4, 10, 4, 4));
+    CGContextFillEllipseInRect(c, CGRectMake(10, 10, 4, 4));
+    CGContextFillEllipseInRect(c, CGRectMake(16, 10, 4, 4));
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return img;
+}
+
+// Цвет иконок шапки: классика — белые на синей полосе, Flat — голубые на белой
+static UIColor *RSNavIconColor(void) {
+    return [RSTheme isModern] ? [RSTheme accentColor] : [UIColor whiteColor];
+}
+
 @interface RSHomeVC () <UISearchBarDelegate, UIScrollViewDelegate, UITableViewDataSource, UITableViewDelegate>
 @end
 
@@ -50,20 +100,6 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
     self.view.backgroundColor = [RSTheme pageBackground];
 
     _pendingIcons = [[NSMutableDictionary alloc] init];
-
-    UIBarButtonItem *dots = [[UIBarButtonItem alloc] initWithTitle:@"•••"
-                                                              style:UIBarButtonItemStylePlain
-                                                             target:self
-                                                             action:@selector(showAbout)];
-    self.navigationItem.rightBarButtonItem = dots;
-    [dots release];
-
-    UIBarButtonItem *searchBtn = [[UIBarButtonItem alloc] initWithTitle:@"🔍"
-                                                                  style:UIBarButtonItemStylePlain
-                                                                 target:self
-                                                                 action:@selector(openSearch)];
-    self.navigationItem.leftBarButtonItem = searchBtn;
-    [searchBtn release];
 
     _filtered = [[NSMutableArray alloc] init];
 
@@ -122,6 +158,8 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
     [self.view addSubview:_empty];
     [_empty release];
 
+    [self updateBarButtons];
+
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(catalogUpdated:)
                                                  name:RSCatalogUpdatedNotification
@@ -133,18 +171,38 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
     [self refresh];
 }
 
+// Кнопки шапки пересоздаются в стиле активной темы — вызывается и на старте, и на смене темы
+- (void)updateBarButtons {
+    UIColor *col = RSNavIconColor();
+
+    UIBarButtonItem *dots = [[UIBarButtonItem alloc] initWithImage:RSDrawDotsIcon(col)
+                                                            style:UIBarButtonItemStylePlain
+                                                           target:self
+                                                           action:@selector(showAbout)];
+    self.navigationItem.rightBarButtonItem = dots;
+    [dots release];
+
+    UIBarButtonItem *searchBtn = [[UIBarButtonItem alloc] initWithImage:RSDrawSearchIcon(col, [RSTheme isModern])
+                                                                 style:UIBarButtonItemStylePlain
+                                                                target:self
+                                                                action:@selector(openSearch)];
+    self.navigationItem.leftBarButtonItem = searchBtn;
+    [searchBtn release];
+}
+
 - (void)catalogUpdated:(NSNotification *)n {
     [self refresh];
 }
 
 - (void)themeChanged:(NSNotification *)n {
-    // Фон и акценты обновляем сразу, слайдеры пересоберутся в refresh
+    // Фон, акценты и иконки шапки обновляем сразу
     self.view.backgroundColor = [RSTheme pageBackground];
     _table.backgroundColor = [RSTheme pageBackground];
     _header.backgroundColor = [RSTheme pageBackground];
     _searchHeader.backgroundColor = [RSTheme pageBackground];
     _dots.currentPageIndicatorTintColor = [RSTheme accentColor];
     _empty.textColor = [RSTheme secondaryText];
+    [self updateBarButtons];
     [self refresh];
 }
 
@@ -179,7 +237,7 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
         slide.tag = i + 1;
 
         if ([RSTheme isModern]) {
-            // iOS 27: плоский слайд цвета акцента, без градиента
+            // Flat: плоский слайд цвета акцента, без градиента
             slide.backgroundColor = [RSTheme accentColor];
         } else {
             CAGradientLayer *grad = [CAGradientLayer layer];
@@ -441,7 +499,7 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
 
 - (void)showAbout {
     UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"RetroStore"
-                                                    message:@"Автор: Funn1_4pda\nMail: funn68@gmail.com\nGitHub: retrostore\nСборка: 17"
+                                                    message:@"Автор: Funn1_4pda\nMail: funn68@gmail.com\nGitHub: retrostore\nСборка: 18"
                                                    delegate:nil
                                           cancelButtonTitle:@"Закрыть"
                                           otherButtonTitles:nil];

@@ -3,12 +3,48 @@
 
 NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 
-// ССЫЛКА НА КАТАЛОГ: сначала raw, при неудаче — зеркало jsDelivr
-#define CATALOG_URL        @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
-#define CATALOG_URL_MIRROR @"https://cdn.jsdelivr.net/gh/Funn1/retrostore-web@main/apps.json"
+// ССЫЛКА НА КАТАЛОГ: сначала зеркало jsDelivr (стабильно из РФ),
+// при неудаче — raw на GitHub
+#define CATALOG_URL        @"https://cdn.jsdelivr.net/gh/Funn1/retrostore-web@main/apps.json"
+#define CATALOG_URL_MIRROR @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
 
-// Локальная копия каталога: показываем её мгновенно при запуске
-#define CATALOG_CACHE @"/var/mobile/Library/RetroStore/catalog.json"
+// Локальная копия каталога: сырой JSON показываем мгновенно при запуске
+#define CATALOG_DATA @"/var/mobile/Library/RetroStore/catalog.json"
+
+// Журнал загрузки: видно каждый адрес, код ответа и ошибку
+#define CATALOG_LOG @"/var/mobile/Media/Downloads/RetroStore/catalog.log"
+
+static void alog(NSString *line) {
+    FILE *f = fopen(CATALOG_LOG, "a");
+    if (f) {
+        fprintf(f, "%s\n", [line UTF8String]);
+        fclose(f);
+    }
+}
+
+// Запрос с таймаутом и логом: URL, код ответа, объём или ошибка
+static NSData *RSFetchURL(NSString *urlString) {
+    alog([NSString stringWithFormat:@"catalog: запрос %@", urlString]);
+
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
+    [req setTimeoutInterval:15.0];
+
+    NSURLResponse *resp = nil;
+    NSError *err = nil;
+    NSData *data = [NSURLConnection sendSynchronousRequest:req returningResponse:&resp error:&err];
+
+    if (data) {
+        NSInteger code = [(NSHTTPURLResponse *)resp statusCode];
+        alog([NSString stringWithFormat:@"catalog: ответ код=%d, байт=%d", (int)code, (int)data.length]);
+        if (code == 200) return data;
+        alog(@"catalog: не-200, считаем неудачей");
+        return nil;
+    }
+
+    alog([NSString stringWithFormat:@"catalog: ошибка %@ (код %ld)",
+          err.localizedDescription ? err.localizedDescription : @"нет описания", (long)err.code]);
+    return nil;
+}
 
 @implementation RSDataStore {
     NSArray *_apps;
@@ -59,10 +95,7 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 
 // Мгновенный старт: каталог с прошлого запуска с диска
 - (void)loadCache {
-    NSDictionary *cache = [NSDictionary dictionaryWithContentsOfFile:CATALOG_CACHE];
-    if (!cache) return;
-
-    NSData *data = [NSData dataWithContentsOfFile:[cache objectForKey:@"data"]];
+    NSData *data = [NSData dataWithContentsOfFile:CATALOG_DATA];
     if (!data) return;
 
     NSArray *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
@@ -107,27 +140,37 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
     });
 }
 
-// Свежий каталог из сети + сохранение кэша на диск
+// Свежий каталог из сети: пробуем оба адреса, пишем журнал,
+// сохраняем сырой JSON в отдельный файл кэша
 - (void)loadCatalog {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSData *data = [NSData dataWithContentsOfURL:[NSURL URLWithString:CATALOG_URL]];
-        if (!data) data = [NSData dataWithContentsOfURL:[NSURL URLWithString:CATALOG_URL_MIRROR]];
+        alog(@"catalog: === старт загрузки ===");
 
-        if (data) {
-            NSArray *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-            if ([parsed isKindOfClass:[NSArray class]] && parsed.count > 0) {
-                // Сохраняем копию для мгновенного старта в следующий раз
-                system("mkdir -p /var/mobile/Library/RetroStore");
-                [data writeToFile:CATALOG_CACHE atomically:YES];
+        NSData *data = RSFetchURL(CATALOG_URL);
+        if (!data) data = RSFetchURL(CATALOG_URL_MIRROR);
 
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [self->_apps release];
-                    self->_apps = [parsed retain];
-                    [[NSNotificationCenter defaultCenter] postNotificationName:RSCatalogUpdatedNotification object:nil];
-                    [self checkUpdates];
-                });
-            }
+        if (!data) {
+            alog(@"catalog: оба адреса недоступны, остаёмся на кэше/заглушке");
+            return;
         }
+
+        NSArray *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+        if (![parsed isKindOfClass:[NSArray class]] || parsed.count == 0) {
+            alog(@"catalog: скачано, но JSON не разобрался — возможно, файл битый");
+            return;
+        }
+
+        // Сохраняем копию для мгновенного старта в следующий раз
+        system("mkdir -p /var/mobile/Library/RetroStore");
+        [data writeToFile:CATALOG_DATA atomically:YES];
+        alog([NSString stringWithFormat:@"catalog: каталог получен, приложений: %d, кэш записан", (int)parsed.count]);
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self->_apps release];
+            self->_apps = [parsed retain];
+            [[NSNotificationCenter defaultCenter] postNotificationName:RSCatalogUpdatedNotification object:nil];
+            [self checkUpdates];
+        });
     });
 }
 
