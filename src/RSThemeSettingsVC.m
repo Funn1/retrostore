@@ -51,7 +51,7 @@
         [swatch release];
     }
 
-    cell.backgroundColor = [RSTheme pageBackground];
+    cell.backgroundColor = [UIColor whiteColor];
     cell.textLabel.font = [UIFont systemFontOfSize:17];
     cell.textLabel.textColor = [RSTheme primaryText];
     cell.textLabel.text = [RSTheme themeNameAtIndex:ip.row];
@@ -71,6 +71,7 @@
     if ([RSTheme current] == ip.row) return;
 
     [RSTheme setCurrent:ip.row];
+    [RSTheme applyAppearance];
     [[NSNotificationCenter defaultCenter] postNotificationName:RSThemeChangedNotification object:nil];
     [tv reloadData];
 }

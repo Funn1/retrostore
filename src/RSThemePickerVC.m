@@ -91,7 +91,7 @@
 
     BOOL selected = ([RSTheme current] == ip.row);
 
-    cell.backgroundColor = [RSTheme pageBackground];
+    cell.backgroundColor = [UIColor whiteColor];
     cell.textLabel.text = [RSTheme themeNameAtIndex:ip.row];
     cell.textLabel.font = selected
         ? [UIFont boldSystemFontOfSize:17]

@@ -2,7 +2,7 @@
 
 // Темы RetroStore
 #define RSThemeKindClassic  0   // iOS 6 — по умолчанию
-#define RSThemeKindFlat     1   // Flat: голубой акцент, светлые тона
+#define RSThemeKindFlat     1   // Flat: голубой акцент
 #define RSThemeKindMint     2   // Мятная: зелёный акцент
 #define RSThemeKindLavender 3   // Лавандовая: сиреневый акцент
 #define RSThemeKindGarnet   4   // Гранатовая: тёмно-красный акцент

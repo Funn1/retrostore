@@ -27,7 +27,7 @@ static NSData *RSFetchURL(NSString *urlString) {
     alog([NSString stringWithFormat:@"catalog: запрос %@", urlString]);
 
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
-    [req setTimeoutInterval:15.0];
+    [req setTimeoutInterval:10.0];
 
     NSURLResponse *resp = nil;
     NSError *err = nil;
@@ -194,14 +194,26 @@ static NSArray *RSNormalizeApps(NSArray *apps) {
     });
 }
 
-// Свежий каталог из сети: пробуем оба адреса, пишем журнал,
-// сохраняем сырой JSON в отдельный файл кэша
+// Свежий каталог: оба адреса качаются параллельно, берём тот, что ответил
 - (void)loadCatalog {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        alog(@"catalog: === старт загрузки ===");
+        alog(@"catalog: === старт загрузки (параллельно) ===");
 
-        NSData *data = RSFetchURL(CATALOG_URL);
-        if (!data) data = RSFetchURL(CATALOG_URL_MIRROR);
+        __block NSData *d1 = nil;
+        __block NSData *d2 = nil;
+        dispatch_group_t g = dispatch_group_create();
+
+        dispatch_group_async(g, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            d1 = RSFetchURL(CATALOG_URL);
+        });
+        dispatch_group_async(g, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            d2 = RSFetchURL(CATALOG_URL_MIRROR);
+        });
+
+        dispatch_group_wait(g, DISPATCH_TIME_FOREVER);
+        dispatch_release(g);
+
+        NSData *data = d1 ? d1 : d2;
 
         if (!data) {
             alog(@"catalog: оба адреса недоступны, остаёмся на кэше/заглушке");
@@ -214,7 +226,6 @@ static NSArray *RSNormalizeApps(NSArray *apps) {
             return;
         }
 
-        // Сохраняем копию для мгновенного старта в следующий раз
         system("mkdir -p /var/mobile/Library/RetroStore");
         [data writeToFile:CATALOG_DATA atomically:YES];
         alog([NSString stringWithFormat:@"catalog: каталог получен, приложений: %d, кэш записан", (int)parsed.count]);

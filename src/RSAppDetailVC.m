@@ -21,6 +21,39 @@ static id RSURLRequestWithURL(NSURL *url) {
     return ((id(*)(id, SEL, id))objc_msgSend)(c, @selector(requestWithURL:), url);
 }
 
+// Журнал скачивания: адрес, объём, что реально вернул сервер
+#define DOWNLOAD_LOG "/var/mobile/Media/Downloads/RetroStore/download.log"
+
+static void dlog(NSString *line) {
+    FILE *f = fopen(DOWNLOAD_LOG, "a");
+    if (f) {
+        fprintf(f, "%s\n", [line UTF8String]);
+        fclose(f);
+    }
+}
+
+// ID файла Google Drive из ссылки вида .../file/d/ID/view
+static NSString *RSDriveID(NSString *s) {
+    NSRange fd = [s rangeOfString:@"/file/d/"];
+    if (fd.location != NSNotFound) {
+        NSString *tail = [s substringFromIndex:NSMaxRange(fd)];
+        NSRange slash = [tail rangeOfString:@"/"];
+        NSString *fid = (slash.location != NSNotFound)
+            ? [tail substringToIndex:slash.location] : tail;
+        if (fid.length > 10) return fid;
+    }
+    // прямая uc-ссылка: выцепляем id= из запроса
+    NSRange q = [s rangeOfString:@"id="];
+    if (q.location != NSNotFound) {
+        NSString *tail = [s substringFromIndex:NSMaxRange(q)];
+        NSRange amp = [tail rangeOfString:@"&"];
+        NSString *fid = (amp.location != NSNotFound)
+            ? [tail substringToIndex:amp.location] : tail;
+        if (fid.length > 10) return fid;
+    }
+    return nil;
+}
+
 #pragma mark - Круговой прогресс (как в App Store)
 
 // Кольцо, которое заполняется по мере скачивания; проценты в центре
@@ -56,7 +89,6 @@ static id RSURLRequestWithURL(NSURL *url) {
         _bar.lineCap = kCALineCapRound;
         _bar.strokeStart = 0.0;
         _bar.strokeEnd = 0.0;
-        // начинаем заполнение сверху, как в App Store
         _bar.transform = CATransform3DMakeRotation(-M_PI / 2, 0, 0, 1);
         [self.layer addSublayer:_bar];
 
@@ -152,7 +184,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     NSDictionary *_app;
     NSArray *_shots;
     UIButton *_btn;
-    UIView *_dlOverlay;          // затемнение с кружком скачивания
+    UIView *_dlOverlay;
     RSCircleProgressView *_dlCircle;
     UIAlertView *_installAlert;
     long long _dlExpected;
@@ -161,6 +193,12 @@ static id RSURLRequestWithURL(NSURL *url) {
     NSString *_dlPath;
     NSString *_dlExt;
     NSFileHandle *_dlFile;
+
+    // Два формата прямой выдачи Drive: у разных файлов срабатывает разный.
+    // Первый отдал страницу — автоматически пробуем второй
+    NSString *_dlPrimary;
+    NSString *_dlAlt;
+    int _dlAttempt;
 }
 
 - (id)initWithApp:(NSDictionary *)app {
@@ -182,6 +220,8 @@ static id RSURLRequestWithURL(NSURL *url) {
     [_dlFile release];
     [_dlPath release];
     [_dlExt release];
+    [_dlPrimary release];
+    [_dlAlt release];
     [super dealloc];
 }
 
@@ -204,7 +244,6 @@ static id RSURLRequestWithURL(NSURL *url) {
     [header release];
 
     if (modern) {
-        // Flat: плоская белая шапка вместо градиента
         header.backgroundColor = [UIColor whiteColor];
     } else {
         CAGradientLayer *grad = [CAGradientLayer layer];
@@ -216,7 +255,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     }
 
     UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(20, 32, 80, 80)];
-    icon.layer.cornerRadius = modern ? 22.0 : 16.0; // в Flat — сильнее скругление
+    icon.layer.cornerRadius = modern ? 22.0 : 16.0;
     icon.clipsToBounds = YES;
     icon.backgroundColor = [UIColor colorWithWhite:0.85 alpha:1.0];
     NSString *iconUrl = [_app objectForKey:@"icon"];
@@ -257,22 +296,28 @@ static id RSURLRequestWithURL(NSURL *url) {
     [self.view addSubview:cat];
     [cat release];
 
-    // Кнопка: в Flat — плоская, цвета акцента
-    UIButton *btn = [UIButton buttonWithType:UIButtonTypeRoundedRect];
+    // Кнопка: в современных темах — Custom с фоновой картинкой-заливкой.
+    // На iOS 6 это единственный способ гарантированно получить цветной фон
+    // и читаемый белый заголовок
+    UIButton *btn = [UIButton buttonWithType:(modern ? UIButtonTypeCustom : UIButtonTypeRoundedRect)];
     btn.frame = CGRectMake(114, 116, 150, 34);
     btn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
     if (modern) {
-        btn.backgroundColor = [RSTheme accentColor];
+        [btn setBackgroundImage:[RSTheme solidImageWithColor:[RSTheme accentColor]]
+                        forState:UIControlStateNormal];
+        [btn setBackgroundImage:[RSTheme solidImageWithColor:[RSTheme accentColor]]
+                        forState:UIControlStateHighlighted];
         btn.layer.cornerRadius = 8.0;
         btn.layer.masksToBounds = YES;
         [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateHighlighted];
     }
     [btn setTitle:@"СКАЧАТЬ" forState:UIControlStateNormal];
     [btn addTarget:self action:@selector(downloadTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:btn];
     _btn = [btn retain];
 
-    // Статус установки: сравниваем установленную версию с версией из каталога
+    // Статус установки
     NSString *instVer = RSInstalledVersionForApp(_app);
     if (instVer) {
         BOOL actual = RSVersionsSame(instVer, [_app objectForKey:@"version"]);
@@ -291,7 +336,6 @@ static id RSURLRequestWithURL(NSURL *url) {
         [st release];
     }
 
-    // Раскладка ниже хедера: скриншоты (если есть), описание, разработчик
     CGFloat y = 226;
 
     [_shots release];
@@ -360,7 +404,6 @@ static id RSURLRequestWithURL(NSURL *url) {
 
     y += h + 16;
 
-    // Графа «Разработчик»
     NSString *dev = [_app objectForKey:@"developer"];
     if (dev && dev.length > 0) {
         UILabel *devTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, y, w - 32, 22)];
@@ -382,7 +425,6 @@ static id RSURLRequestWithURL(NSURL *url) {
         devLabel.frame = CGRectMake(16, y, w - 32, devH + 4);
         devLabel.userInteractionEnabled = YES;
 
-        // Если вписан сайт — по тапу открываем в Safari
         if ([dev hasPrefix:@"http://"] || [dev hasPrefix:@"https://"]) {
             UITapGestureRecognizer *devTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(devTapped:)];
             [devLabel addGestureRecognizer:devTap];
@@ -428,31 +470,47 @@ static id RSURLRequestWithURL(NSURL *url) {
     [viewer release];
 }
 
-#pragma mark - Прямые ссылки
+#pragma mark - Подготовка ссылок Drive: два формата прямой выдачи
 
-// Превращает обычные ссылки на файлы в прямые (где умеем)
-- (NSString *)directURLFromString:(NSString *)s {
-    if (!s) return s;
+// Готовит основной и запасной адрес; у Drive они работают по-разному
+// на разных файлах, поэтому запасной обязателен
+- (void)prepareDownloadURLs:(NSString *)raw {
+    [_dlPrimary release];
+    _dlPrimary = nil;
+    [_dlAlt release];
+    _dlAlt = nil;
+    _dlAttempt = 0;
 
-    // Google Drive: .../file/d/ID/view?usp=... -> прямая выдача файла с подтверждением
-    NSRange marker = [s rangeOfString:@"/file/d/"];
-    if (marker.location != NSNotFound) {
-        NSString *tail = [s substringFromIndex:NSMaxRange(marker)];
-        NSRange slash = [tail rangeOfString:@"/"];
-        NSString *fileId = (slash.location != NSNotFound)
-            ? [tail substringToIndex:slash.location]
-            : tail;
-        if (fileId.length > 10) {
-            return [NSString stringWithFormat:
-                    @"https://drive.usercontent.google.com/download?id=%@&export=download&confirm=t",
-                    fileId];
-        }
+    if (!raw || raw.length == 0) return;
+
+    NSString *fid = RSDriveID(raw);
+    if (fid) {
+        _dlPrimary = [[NSString stringWithFormat:
+            @"https://drive.usercontent.google.com/download?id=%@&export=download&confirm=t", fid] retain];
+        _dlAlt = [[NSString stringWithFormat:
+            @"https://drive.google.com/uc?export=download&confirm=t&id=%@", fid] retain];
+        return;
     }
 
-    return s;
+    // Уже прямая uc-ссылка: гарантируем confirm=t, запасной — usercontent-формат
+    if ([raw hasPrefix:@"https://drive.google.com/uc?"]) {
+        NSString *u = raw;
+        if ([u rangeOfString:@"confirm="].location == NSNotFound) {
+            u = [u stringByAppendingString:@"&confirm=t"];
+        }
+        NSString *idStr = RSDriveID(u);
+        _dlPrimary = [u retain];
+        _dlAlt = idStr ? [[NSString stringWithFormat:
+            @"https://drive.usercontent.google.com/download?id=%@&export=download&confirm=t", idStr] retain]
+                       : [u retain];
+        return;
+    }
+
+    // Всё остальное — прямой адрес, запасной не нужен
+    _dlPrimary = [raw retain];
+    _dlAlt = [raw retain];
 }
 
-// Формат пакета: сначала поле type из каталога, затем расширение ссылки, затем ipa
 - (NSString *)packageExtension {
     NSString *t = [_app objectForKey:@"type"];
     if (t && ([t caseInsensitiveCompare:@"ipa"] == NSOrderedSame ||
@@ -465,16 +523,15 @@ static id RSURLRequestWithURL(NSURL *url) {
     return @"ipa";
 }
 
-#pragma mark - Скачивание пакета (один кружок, потом окно «Установить / Отмена»)
+#pragma mark - Скачивание пакета
 
 - (void)showDownloadOverlay {
-    // На случай повторного вызова: старое затемнение убираем, чтобы кружок был один
     [self removeDownloadOverlay];
 
     UIView *ov = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
     ov.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     ov.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
-    ov.userInteractionEnabled = YES; // перекрывает кнопку, чтобы не нажали повторно
+    ov.userInteractionEnabled = YES;
 
     RSCircleProgressView *circle = [[RSCircleProgressView alloc] initWithFrame:CGRectMake(0, 0, 92, 92)];
     circle.center = CGPointMake(160, 220);
@@ -504,9 +561,26 @@ static id RSURLRequestWithURL(NSURL *url) {
     _dlCircle = nil;
 }
 
+// Открываем файл заново с нуля: при повторной попытке старое содержимое стирается
+- (BOOL)resetDownloadFile {
+    [_dlFile closeFile];
+    [_dlFile release];
+    _dlFile = nil;
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if ([fm fileExistsAtPath:_dlPath]) [fm removeItemAtPath:_dlPath error:nil];
+    if (![@"" writeToFile:_dlPath atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
+        return NO;
+    }
+    _dlFile = [[NSFileHandle fileHandleForWritingAtPath:_dlPath] retain];
+    _dlReceived = 0;
+    _dlExpected = 0;
+    return (_dlFile != nil);
+}
+
 - (void)downloadTapped {
-    NSString *urlString = [_app objectForKey:@"url"];
-    if (!urlString || urlString.length < 5) {
+    NSString *raw = [_app objectForKey:@"url"];
+    if (!raw || raw.length < 5) {
         UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Нет ссылки"
                                                         message:@"Для этого приложения пока не задана ссылка на загрузку."
                                                        delegate:nil
@@ -517,7 +591,17 @@ static id RSURLRequestWithURL(NSURL *url) {
         return;
     }
 
-    urlString = [self directURLFromString:urlString];
+    [self prepareDownloadURLs:raw];
+    if (!_dlPrimary) {
+        UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Нет ссылки"
+                                                        message:@"Ссылка на загрузку задана неверно."
+                                                       delegate:nil
+                                              cancelButtonTitle:@"Ок"
+                                              otherButtonTitles:nil];
+        [alert show];
+        [alert release];
+        return;
+    }
 
     NSString *dir = @"/var/mobile/Media/Downloads/RetroStore";
     NSFileManager *fm = [NSFileManager defaultManager];
@@ -534,9 +618,7 @@ static id RSURLRequestWithURL(NSURL *url) {
         stringByReplacingOccurrencesOfString:@"'" withString:@"_"]
         stringByReplacingOccurrencesOfString:@"\"" withString:@"_"];
 
-    // Расширение берём из поля type каталога: у облачных ссылок его из URL не достать
     NSString *ext = [self packageExtension];
-
     NSString *ver = [_app objectForKey:@"version"];
     NSString *fileName = (ver && ver.length > 0)
         ? [NSString stringWithFormat:@"%@_%@.%@", safeName, ver, ext]
@@ -547,12 +629,9 @@ static id RSURLRequestWithURL(NSURL *url) {
     [_dlExt release];
     _dlExt = [ext retain];
 
-    // Пакеты по 50+ МБ копим на диске, не в памяти:
-    // 55 МБ в буфере на 4S — верный способ получить вылет на «100%»
-    [_dlFile release];
-    _dlFile = nil;
-    if ([fm fileExistsAtPath:_dlPath]) [fm removeItemAtPath:_dlPath error:nil];
-    if (![@"" writeToFile:_dlPath atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
+    dlog([NSString stringWithFormat:@"download: %@ — пробуем %@", safeName, _dlPrimary]);
+
+    if (![self resetDownloadFile]) {
         UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Ошибка"
                                                     message:@"Нет доступа к папке загрузок."
                                                    delegate:nil
@@ -562,15 +641,9 @@ static id RSURLRequestWithURL(NSURL *url) {
         [a release];
         return;
     }
-    _dlFile = [[NSFileHandle fileHandleForWritingAtPath:_dlPath] retain];
-    _dlExpected = 0;
-    _dlReceived = 0;
 
-    // Один кружок с процентами — как в App Store; загрузка начинается сразу
     [self showDownloadOverlay];
-
-    NSURL *url = [NSURL URLWithString:urlString];
-    [self startDownloadWithURL:url];
+    [self startDownloadWithURL:[NSURL URLWithString:_dlPrimary]];
 }
 
 - (void)startDownloadWithURL:(NSURL *)url {
@@ -588,7 +661,6 @@ static id RSURLRequestWithURL(NSURL *url) {
     }
 
     SEL initSel = NSSelectorFromString(@"initWithRequest:delegate:startImmediately:");
-
     id conn = ((id(*)(id, SEL))objc_msgSend)(connClass, @selector(alloc));
 
     if (![conn respondsToSelector:initSel]) {
@@ -642,7 +714,6 @@ static id RSURLRequestWithURL(NSURL *url) {
         [_dlFile writeData:data];
         _dlReceived += (long long)data.length;
     } @catch (NSException *e) {
-        // место на диске кончилось — останавливаем приём
         [self cancelConnection];
     }
     [self updateProgressUI];
@@ -655,7 +726,6 @@ static id RSURLRequestWithURL(NSURL *url) {
         if (p > 1.0) p = 1.0;
         [_dlCircle setProgress:p];
     } else {
-        // Размер сервер не сообщил — в центре показываем скачанные мегабайты
         [_dlCircle setLabelText:[NSString stringWithFormat:@"%.0f МБ", _dlReceived / 1048576.0]];
     }
 }
@@ -665,10 +735,18 @@ static id RSURLRequestWithURL(NSURL *url) {
 }
 
 - (void)connection:(id)conn didFailWithError:(NSError *)err {
+    dlog([NSString stringWithFormat:@"download: ошибка сети %@", err.localizedDescription]);
     [self removeDownloadOverlay];
     [self showDelayedAlertWithTitle:@"Ошибка"
                              message:@"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова."
                              buttons:nil];
+}
+
+// Первый байт '<' — это страница, а не пакет
+- (BOOL)headLooksLikeHTML:(NSData *)head {
+    if (head.length == 0) return NO;
+    const char *b = (const char *)[head bytes];
+    return (b && b[0] == '<');
 }
 
 - (void)finishDownload {
@@ -677,41 +755,63 @@ static id RSURLRequestWithURL(NSURL *url) {
     NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:_dlPath error:nil];
     unsigned long long sz = attrs ? [attrs fileSize] : 0;
 
-    // Первые байты файла: ipa — это zip (PK), deb — ar-архив (!<arch>)
-    BOOL looksOK = NO;
-    if (sz > 8) {
+    NSData *head = nil;
+    if (sz > 0) {
         NSFileHandle *rh = [NSFileHandle fileHandleForReadingAtPath:_dlPath];
-        NSData *head = [rh readDataOfLength:8];
+        head = [rh readDataOfLength:16];
         [rh closeFile];
-        if (head.length >= 7) {
-            if ([_dlExt caseInsensitiveCompare:@"ipa"] == NSOrderedSame) {
-                const char *b = (const char *)[head bytes];
-                looksOK = (b && b[0] == 'P' && b[1] == 'K');
-            } else {
-                NSData *sig = [NSData dataWithBytes:"!<arch>" length:7];
-                looksOK = [[head subdataWithRange:NSMakeRange(0, 7)] isEqualToData:sig];
-            }
+    }
+
+    BOOL looksOK = NO;
+    if (sz > 8 && head.length >= 7) {
+        if ([_dlExt caseInsensitiveCompare:@"ipa"] == NSOrderedSame) {
+            const char *b = (const char *)[head bytes];
+            looksOK = (b && b[0] == 'P' && b[1] == 'K');
+        } else {
+            NSData *sig = [NSData dataWithBytes:"!<arch>" length:7];
+            looksOK = [[head subdataWithRange:NSMakeRange(0, 7)] isEqualToData:sig];
         }
     }
 
     if (looksOK) {
-        // Файл скачан и похож на пакет — спрашиваем подтверждение установки
+        dlog(@"download: пакет скачан и распознан");
         [self removeDownloadOverlay];
         [self showInstallConfirm];
-    } else if (sz > 0) {
-        [self removeDownloadOverlay];
+        return;
+    }
+
+    // Сервер отдал страницу вместо файла: у Drive есть второй формат
+    // прямой выдачи — пробуем его, прежде чем пугать пользователя
+    if (sz > 0 && [self headLooksLikeHTML:head]) {
+        dlog([NSString stringWithFormat:@"download: пришла страница, попытка %d", _dlAttempt]);
+        if (_dlAttempt == 0 && _dlAlt && ![_dlAlt isEqualToString:_dlPrimary]) {
+            _dlAttempt = 1;
+            [_dlPrimary release];
+            _dlPrimary = [_dlAlt retain];
+            dlog([NSString stringWithFormat:@"download: повтор через %@", _dlPrimary]);
+            if ([self resetDownloadFile]) {
+                [self showDownloadOverlay];
+                [self startDownloadWithURL:[NSURL URLWithString:_dlPrimary]];
+                return;
+            }
+        }
+    }
+
+    [self removeDownloadOverlay];
+
+    if (sz > 0) {
+        dlog([NSString stringWithFormat:@"download: не пакет, %llu байт, адрес %@", sz, _dlPrimary]);
         [self showDelayedAlertWithTitle:@"Ошибка"
-                                 message:@"Сервер вернул не файл, а страницу.\nПроверьте ссылку в apps.json."
+                                 message:[NSString stringWithFormat:@"Сервер вернул не файл, а страницу.\nАдрес: %@",
+                                          [_dlPrimary substringToIndex:(_dlPrimary.length > 80 ? 80 : _dlPrimary.length)]]
                                  buttons:nil];
     } else {
-        [self removeDownloadOverlay];
         [self showDelayedAlertWithTitle:@"Ошибка"
                                  message:@"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова."
                                  buttons:nil];
     }
 }
 
-// Показ результата; buttons: nil — только «Ок», иначе массив кнопок с делегатом self
 - (void)showDelayedAlertWithTitle:(NSString *)title
                            message:(NSString *)message
                            buttons:(NSArray *)buttons {
@@ -754,7 +854,6 @@ static id RSURLRequestWithURL(NSURL *url) {
         if (buttonIndex == 1) {
             [self installPackage];
         } else {
-            // Отмена: убираем скачанный файл, чтобы не занимал место
             if (_dlPath) {
                 [[NSFileManager defaultManager] removeItemAtPath:_dlPath error:nil];
             }
@@ -763,7 +862,6 @@ static id RSURLRequestWithURL(NSURL *url) {
     }
 
     if (alertView.tag == 1) {
-        // Диалог «Перезагрузить / Позже»
         if (buttonIndex == 0) {
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 system("reboot");
@@ -786,11 +884,9 @@ static id RSURLRequestWithURL(NSURL *url) {
     NSFileManager *fm = [NSFileManager defaultManager];
 
     if ([ext isEqualToString:@"deb"] || [ext isEqualToString:@"ipa"]) {
-        // Хелпер с setuid выполняет установку от root
         NSString *helper = @"/Applications/RetroStore.app/RetroHelper";
         BOOL isDir = NO;
         if ([fm fileExistsAtPath:helper isDirectory:&isDir] && isDir) {
-            // Старые сборки клали хелпер как папку с бинарником внутри
             NSString *inner = [helper stringByAppendingPathComponent:@"RetroHelper"];
             if ([fm fileExistsAtPath:inner]) {
                 helper = inner;
@@ -807,8 +903,6 @@ static id RSURLRequestWithURL(NSURL *url) {
             return;
         }
 
-        // Передаём хелперу идентификатор и версию — он запишет их в installed.plist,
-        // чтобы на карточке появилась метка «УСТАНОВЛЕНО»
         NSString *ident = [_app objectForKey:@"bundle"];
         if (!ident || ident.length == 0) ident = [_app objectForKey:@"bundleId"];
         if (!ident || ident.length == 0) ident = [_app objectForKey:@"name"];
@@ -823,8 +917,6 @@ static id RSURLRequestWithURL(NSURL *url) {
         return;
     }
 
-    // Диалог «Установка…» со спиннером
-    // Владение берём на себя: alloc уже дал +1, дополнительный release убивал бы объект
     UIAlertView *inst = [[UIAlertView alloc] initWithTitle:@"Установка…"
                                                    message:@"Это может занять минуту"
                                                   delegate:nil
@@ -839,12 +931,9 @@ static id RSURLRequestWithURL(NSURL *url) {
     [spin release];
     _installAlert = inst;
 
-    // Установка в фоне
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         int rc = system([cmd UTF8String]);
 
-        // Иконка появляется сразу, а не через минуту:
-        // uicache сбрасывает кэш иконок SpringBoard, и он подхватывает новое приложение
         if (rc == 0) {
             system("uicache");
         }
@@ -855,14 +944,12 @@ static id RSURLRequestWithURL(NSURL *url) {
             _installAlert = nil;
 
             if (rc == 0) {
-                // Кнопка сразу показывает, что приложение установлено
                 [_btn setTitle:@"УСТАНОВЛЕНО" forState:UIControlStateNormal];
 
                 [self showDelayedAlertWithTitle:@"Установлено!"
                                          message:@"Перезагрузить устройство сейчас?"
                                          buttons:[NSArray arrayWithObjects:@"Перезагрузить", @"Позже", nil]];
             } else {
-                // Читаем настоящий вывод хелпера из лога
                 NSString *log = [NSString stringWithContentsOfFile:
                                  @"/var/mobile/Media/Downloads/RetroStore/install.log"
                                 encoding:NSUTF8StringEncoding error:nil];

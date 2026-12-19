@@ -2,7 +2,9 @@
 
 NSString * const RSThemeChangedNotification = @"RSThemeChanged";
 
-static NSString * const RSThemeKey = @"RSThemeKind";
+// Ключ со сбросом: старое сохранённое значение забывается,
+// при первом запуске новой сборки включается iOS 6
+static NSString * const RSThemeKey = @"RSThemeKind.v2";
 
 @implementation RSTheme
 
@@ -103,7 +105,7 @@ static NSString * const RSThemeKey = @"RSThemeKind";
     return img;
 }
 
-#pragma mark - Иконки вкладок: классика — аккуратная заливка iOS 6, темы — тонкий контур
+#pragma mark - Иконки вкладок: классика — плотная заливка iOS 6, темы — тонкий контур
 
 + (UIImage *)iconHome {
     BOOL outline = [self isModern];
@@ -148,7 +150,7 @@ static NSString * const RSThemeKey = @"RSThemeKind";
         UIBezierPath *door = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(12.0, 18.0, 6.0, 9.0)
                                                         cornerRadius:3.0];
         [door fill];
-        CGContextSetBlendMode(g, kCGLineCapRound == 0 ? kCGBlendModeNormal : kCGBlendModeNormal);
+        CGContextSetBlendMode(g, kCGBlendModeNormal);
     }
 
     UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
@@ -173,7 +175,7 @@ static NSString * const RSThemeKey = @"RSThemeKind";
         CGContextStrokeRect(g, CGRectMake(4.5, 16.0, 9.5, 9.5));
         CGContextStrokeRect(g, CGRectMake(16.0, 16.0, 9.5, 9.5));
     } else {
-        // Четыре скруглённых квадратика — мягче, чем жёсткие прямоугольники
+        // Четыре скруглённых квадратика
         [c setFill];
         [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(4.5, 4.5, 9.5, 9.5) cornerRadius:3.0] fill];
         [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(16.0, 4.5, 9.5, 9.5) cornerRadius:3.0] fill];
@@ -287,12 +289,13 @@ static NSString * const RSThemeKey = @"RSThemeKind";
 
     UINavigationBar *nb = [UINavigationBar appearance];
     if (modern) {
-        // Современные темы: белая полоса, тёмный заголовок, акцентные кнопки
-        [nb setBackgroundImage:[self solidImageWithColor:[UIColor whiteColor]]
+        // Современные темы: полоса в цвет акцента. iOS 6 рисует заголовок
+        // белым, что бы мы ни задавали атрибутами — на цветном фоне он читается всегда
+        [nb setBackgroundImage:[self solidImageWithColor:[self accentColor]]
                  forBarMetrics:UIBarMetricsDefault];
-        nb.tintColor = [self accentColor];
+        nb.tintColor = [UIColor whiteColor];
         [nb setTitleTextAttributes:[NSDictionary dictionaryWithObject:
-                                    [UIColor colorWithWhite:0.10 alpha:1.0]
+                                    [UIColor whiteColor]
                                     forKey:NSForegroundColorAttributeName]];
     } else {
         // iOS 6: системный вид с градиентом
