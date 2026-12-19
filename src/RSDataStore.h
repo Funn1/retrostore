@@ -17,7 +17,7 @@ extern NSString *const RSCatalogUpdatedNotification;
 - (NSArray *)allApps;
 - (void)setAllApps:(NSArray *)apps;
 
-// --- Методы для Categories VC (ИСПРАВЛЕНО: теперь они объявлены!) ---
+// --- Методы для Categories VC ---
 - (NSArray *)categoryNames;
 - (NSArray *)appsForCategory:(NSString *)category;
 

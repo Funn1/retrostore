@@ -2,6 +2,10 @@
 #import "RSDataStore.h"
 #import "RSTheme.h"
 
+// --- Константа уведомления (ОПРЕДЕЛЕНА — линкер больше не ругнётся) ---
+NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
+
+// --- КОНФИГУРАЦИЯ URL ---
 #ifndef CATALOG_URL
 #define CATALOG_URL @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
 #endif
@@ -12,6 +16,7 @@
 #define CATALOG_DATA [[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) lastObject] stringByAppendingPathComponent:@"catalog.json"]
 #endif
 
+// --- Загрузка по URL (синхронная, вызывается только в фоне) ---
 static NSData *RSFetchURL(NSString *urlString) {
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
@@ -27,7 +32,6 @@ static NSData *RSFetchURL(NSString *urlString) {
 }
 
 @implementation RSDataStore {
-    // Переменные прямо в @implementation — так точно скомпилируется
     NSMutableArray *_featuredApps;
     NSMutableArray *_allApps;
 }
@@ -56,7 +60,7 @@ static NSData *RSFetchURL(NSString *urlString) {
     [super dealloc];
 }
 
-#pragma mark - Сеттеры (принимают NSArray, хранят как NSMutableArray)
+#pragma mark - Сеттеры
 
 - (void)setFeaturedApps:(NSArray *)apps {
     if (_featuredApps != apps) {
@@ -133,15 +137,15 @@ static NSData *RSFetchURL(NSString *urlString) {
 
         NSString *name = [app objectForKey:@"name"];
         if (!name || name.length == 0) name = @"Без названия";
-        app[@"name"] = name;
+        [app setObject:name forKey:@"name"];
 
         NSString *cat = [app objectForKey:@"category"];
         if (!cat || cat.length == 0) cat = @"Разное";
-        app[@"category"] = cat;
+        [app setObject:cat forKey:@"category"];
 
         NSString *size = [app objectForKey:@"size"];
         if (!size || size.length == 0) size = @"54 МБ";
-        app[@"size"] = size;
+        [app setObject:size forKey:@"size"];
 
         NSString *icon = [app objectForKey:@"icon"];
         if (icon && icon.length > 0) {
@@ -149,14 +153,14 @@ static NSData *RSFetchURL(NSString *urlString) {
                 NSString *base = @"https://example.com/images/";
                 icon = [base stringByAppendingString:icon];
             }
-            app[@"icon"] = icon;
+            [app setObject:icon forKey:@"icon"];
         } else {
-            app[@"icon"] = @"https://example.com/images/placeholder.png";
+            [app setObject:@"https://example.com/images/placeholder.png" forKey:@"icon"];
         }
 
         NSString *desc = [app objectForKey:@"desc"];
         if (!desc) desc = @"";
-        app[@"desc"] = desc;
+        [app setObject:desc forKey:@"desc"];
 
         [res addObject:[app copy]];
         [app release];
@@ -165,7 +169,7 @@ static NSData *RSFetchURL(NSString *urlString) {
     return [res autorelease];
 }
 
-#pragma mark - Загрузка
+#pragma mark - Загрузка каталога
 
 + (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
     NSData *local = [NSData dataWithContentsOfFile:CATALOG_DATA];
@@ -220,7 +224,9 @@ static NSData *RSFetchURL(NSString *urlString) {
     }
 
     if (completion) {
-        NSError *failError = [NSError errorWithDomain:@"RSDataStore" code:-1 userInfo:[NSDictionary dictionaryWithObject:@"Не удалось загрузить каталог приложений" forKey:NSLocalizedDescriptionKey]];
+        NSError *failError = [NSError errorWithDomain:@"RSDataStore" code:-1
+                                             userInfo:[NSDictionary dictionaryWithObject:@"Не удалось загрузить каталог приложений"
+                                                                                  forKey:NSLocalizedDescriptionKey]];
         completion(nil, failError);
     }
 }
