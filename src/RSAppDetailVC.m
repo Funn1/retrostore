@@ -54,6 +54,29 @@ static NSString *RSDriveID(NSString *s) {
     return nil;
 }
 
+// Пакет приложения реально существует в /Applications?
+// Записи в installed.plist могли остаться от прошлых тестов,
+// а установка не дойти до конца — верим только живому пакету
+static BOOL RSBundleReallyInstalled(NSDictionary *app) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *ident = [app objectForKey:@"bundle"];
+    if (!ident || ident.length == 0) ident = [app objectForKey:@"bundleId"];
+    if (!ident || ident.length == 0) ident = [app objectForKey:@"id"];
+    if (!ident || ident.length == 0) return NO;
+
+    NSString *p = [NSString stringWithFormat:@"/Applications/%@.app", ident];
+    BOOL isDir = NO;
+    if ([fm fileExistsAtPath:p isDirectory:&isDir] && isDir) return YES;
+
+    // Запасной вариант: хелпер мог записать имя вместо идентификатора
+    NSString *name = [app objectForKey:@"name"];
+    if (name && name.length > 0) {
+        p = [NSString stringWithFormat:@"/Applications/%@.app", name];
+        if ([fm fileExistsAtPath:p isDirectory:&isDir] && isDir) return YES;
+    }
+    return NO;
+}
+
 #pragma mark - Круговой прогресс (как в App Store)
 
 // Кольцо, которое заполняется по мере скачивания; проценты в центре
@@ -317,11 +340,15 @@ static NSString *RSDriveID(NSString *s) {
     [self.view addSubview:btn];
     _btn = [btn retain];
 
-    // Статус установки
+    // Статус установки: запись в installed.plist верим только вместе
+    // с живым пакетом в /Applications — записи от старых тестов игнорируем
     NSString *instVer = RSInstalledVersionForApp(_app);
+    if (instVer && !RSBundleReallyInstalled(_app)) {
+        instVer = nil;
+    }
     if (instVer) {
         BOOL actual = RSVersionsSame(instVer, [_app objectForKey:@"version"]);
-        [btn setTitle:(actual ? @"УСТАНОВЛЕНО" : @"ОБНОВИТЬ") forState:UIControlStateNormal];
+        [btn setTitle:(actual ? @"СКАЧАТЬ ЗАНОВО" : @"ОБНОВИТЬ") forState:UIControlStateNormal];
 
         UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(114, 156, w - 134, 18)];
         st.font = [UIFont systemFontOfSize:12];
@@ -762,8 +789,14 @@ static NSString *RSDriveID(NSString *s) {
         [rh closeFile];
     }
 
-    BOOL looksOK = NO;
-    if (sz > 8 && head.length >= 7) {
+    // Настоящий пакет — это всегда мегабайты; страница — крошечная.
+    // Большой файл предлагаем установить без строгой сигнатуры:
+    // окно установки должно появляться всегда, когда файл скачался по-настоящему
+    BOOL bigEnough = (sz > 1048576);
+
+    // Строгая проверка только для небольших файлов: ipa — zip (PK), deb — ar-архив
+    BOOL looksOK = bigEnough;
+    if (!looksOK && sz > 8 && head.length >= 7) {
         if ([_dlExt caseInsensitiveCompare:@"ipa"] == NSOrderedSame) {
             const char *b = (const char *)[head bytes];
             looksOK = (b && b[0] == 'P' && b[1] == 'K');
@@ -774,7 +807,7 @@ static NSString *RSDriveID(NSString *s) {
     }
 
     if (looksOK) {
-        dlog(@"download: пакет скачан и распознан");
+        dlog([NSString stringWithFormat:@"download: файл скачан (%llu байт), окно установки", sz]);
         [self removeDownloadOverlay];
         [self showInstallConfirm];
         return;
@@ -905,6 +938,7 @@ static NSString *RSDriveID(NSString *s) {
 
         NSString *ident = [_app objectForKey:@"bundle"];
         if (!ident || ident.length == 0) ident = [_app objectForKey:@"bundleId"];
+        if (!ident || ident.length == 0) ident = [_app objectForKey:@"id"];
         if (!ident || ident.length == 0) ident = [_app objectForKey:@"name"];
         NSString *ver = [_app objectForKey:@"version"];
         if (!ver || ver.length == 0) ver = @"1.0";

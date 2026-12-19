@@ -251,13 +251,14 @@ static NSString * const RSThemeKey = @"RSThemeKind.v2";
         CGContextAddLineToPoint(g, 20.0, 20.0);
         CGContextStrokePath(g);
     } else {
-        CGContextSetFillColorWithColor(g, c.CGColor);
-        CGContextFillEllipseInRect(g, CGRectMake(3.5, 3.5, 11.0, 11.0));
+        // Классика: тонкая лупа без жирной заливки — раньше она слипалась в кляксу
         CGContextSetStrokeColorWithColor(g, c.CGColor);
-        CGContextSetLineWidth(g, 4.0);
+        CGContextSetLineWidth(g, 2.6);
         CGContextSetLineCap(g, kCGLineCapRound);
-        CGContextMoveToPoint(g, 14.5, 14.5);
-        CGContextAddLineToPoint(g, 20.5, 20.5);
+        CGContextAddEllipseInRect(g, CGRectMake(4.0, 4.0, 10.0, 10.0));
+        CGContextStrokePath(g);
+        CGContextMoveToPoint(g, 13.8, 13.8);
+        CGContextAddLineToPoint(g, 19.5, 19.5);
         CGContextStrokePath(g);
     }
 
