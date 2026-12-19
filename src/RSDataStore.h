@@ -7,17 +7,18 @@ extern NSString *const RSCatalogUpdatedNotification;
 
 + (instancetype)sharedStore;
 
-// Публичный API для загрузки каталога (асинхронный)
+// Асинхронная загрузка каталога
 + (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion;
 
-// Публичный API для RSHomeVC
+// --- Методы для Home VC ---
 - (NSArray *)featuredApps;
 - (void)setFeaturedApps:(NSArray *)apps;
 
 - (NSArray *)allApps;
 - (void)setAllApps:(NSArray *)apps;
 
-// Если нужны категории — добавь сюда, если нет — удали из старого .h
-- (NSArray *)categories;
+// --- Методы для Categories VC (ИСПРАВЛЕНО: теперь они объявлены!) ---
+- (NSArray *)categoryNames;
+- (NSArray *)appsForCategory:(NSString *)category;
 
 @end
