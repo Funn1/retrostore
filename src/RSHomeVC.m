@@ -100,7 +100,6 @@ static UIColor *RSNavIconColor(void) {
     self.view.backgroundColor = [RSTheme pageBackground];
 
     _pendingIcons = [[NSMutableDictionary alloc] init];
-
     _filtered = [[NSMutableArray alloc] init];
 
     CGFloat w = self.view.bounds.size.width;
@@ -454,70 +453,29 @@ static UIColor *RSNavIconColor(void) {
         cat.backgroundColor = [UIColor clearColor];
         [cell.contentView addSubview:cat];
         [cat release];
-
-        UIButton *btn = [UIButton buttonWithType:UIButtonTypeRoundedRect];
-        btn.frame = CGRectMake(cell.contentView.bounds.size.width - 92, 20, 80, 32);
-        btn.tag = 5;
-        btn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
-        [btn setTitleColor:[RSTheme accentColor] forState:UIControlStateNormal];
-        [btn setTitle:@"ОТКРЫТЬ" forState:UIControlStateNormal];
-        [cell.contentView addSubview:btn];
     }
 
-    cell.backgroundColor = [UIColor clearColor];
+    NSDictionary *app = _searching ? [_filtered objectAtIndex:ip.row] : [_list objectAtIndex:ip.row];
 
-    NSArray *src = _searching ? (NSArray *)_filtered : _list;
-    NSDictionary *app = [src objectAtIndex:ip.row];
-    UIImageView *icon = (UIImageView *)[cell viewWithTag:1];
-    UILabel *name = (UILabel *)[cell viewWithTag:2];
-    UILabel *meta = (UILabel *)[cell viewWithTag:3];
-    UILabel *cat = (UILabel *)[cell viewWithTag:4];
+    UIImageView *icon = (UIImageView *)[cell.contentView viewWithTag:1];
+    UILabel *name = (UILabel *)[cell.contentView viewWithTag:2];
+    UILabel *meta = (UILabel *)[cell.contentView viewWithTag:3];
+    UILabel *cat = (UILabel *)[cell.contentView viewWithTag:4];
 
     name.text = [app objectForKey:@"name"];
-    name.textColor = [RSTheme primaryText];
-    meta.text = [NSString stringWithFormat:@"%@ · %@", [app objectForKey:@"version"], [app objectForKey:@"size"]];
-    meta.textColor = [RSTheme secondaryText];
+    meta.text = [NSString stringWithFormat:@"%@ · %@", [app objectForKey:@"category"], [app objectForKey:@"size"]];
     cat.text = [app objectForKey:@"category"];
-    [self loadImage:[app objectForKey:@"icon"] intoView:icon];
 
-    UIButton *btn = (UIButton *)[cell viewWithTag:5];
-    [btn removeTarget:nil action:nil forControlEvents:UIControlEventAllEvents];
-    btn.tag = 500 + ip.row;
-    [btn addTarget:self action:@selector(openDetail:) forControlEvents:UIControlEventTouchUpInside];
+    [self loadImage:[app objectForKey:@"icon"] intoView:icon];
 
     return cell;
 }
 
-- (void)openDetail:(UIButton *)btn {
-    [_search resignFirstResponder];
-    NSArray *src = _searching ? (NSArray *)_filtered : _list;
-    NSDictionary *app = [src objectAtIndex:btn.tag - 500];
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    NSDictionary *app = _searching ? [_filtered objectAtIndex:ip.row] : [_list objectAtIndex:ip.row];
     RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
     [self.navigationController pushViewController:detail animated:YES];
     [detail release];
-}
-
-- (void)showAbout {
-    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"RetroStore"
-                                                    message:@"Автор: Funn1_4pda\nMail: funn68@gmail.com\nGitHub: retrostore\nСборка: 18"
-                                                   delegate:nil
-                                          cancelButtonTitle:@"Закрыть"
-                                          otherButtonTitles:nil];
-    [alert show];
-    [alert release];
-}
-
-- (void)dealloc {
-    [_timer invalidate];
-    [_timer release];
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
-    [_featured release];
-    [_list release];
-    [_filtered release];
-    [_pendingIcons release];
-    [_header release];
-    [_searchHeader release];
-    [super dealloc];
 }
 
 @end

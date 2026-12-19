@@ -248,7 +248,7 @@ static NSString * const RSThemeKey = @"RSThemeKind.v2";
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
     CGContextRef g = UIGraphicsGetCurrentContext();
 
-    // Тонкая лупа с закруглёнными концами: чистый силуэт без заливки
+    // Тонкая лупа с закруглёнными концами, без заливки
     CGContextSetStrokeColorWithColor(g, c.CGColor);
     CGContextSetLineWidth(g, 2.4);
     CGContextSetLineCap(g, kCGLineCapRound);

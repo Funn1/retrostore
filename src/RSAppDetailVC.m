@@ -54,6 +54,18 @@ static NSString *RSDriveID(NSString *s) {
     return nil;
 }
 
+// Достаёт value= скрытого поля из HTML-страницы подтверждения Drive
+static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
+    if (!html || html.length == 0) return nil;
+    NSString *needle = [NSString stringWithFormat:@"name=\"%@\" value=\"", field];
+    NSRange r = [html rangeOfString:needle];
+    if (r.location == NSNotFound) return nil;
+    NSString *rest = [html substringFromIndex:NSMaxRange(r)];
+    NSRange end = [rest rangeOfString:@"\""];
+    if (end.location == NSNotFound) return nil;
+    return [rest substringToIndex:end.location];
+}
+
 // Пакет приложения реально существует в /Applications?
 // Записи в installed.plist могли остаться от прошлых тестов,
 // а установка не дойти до конца — верим только живому пакету
@@ -217,8 +229,8 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
     NSString *_dlExt;
     NSFileHandle *_dlFile;
 
-    // Два формата прямой выдачи Drive: у разных файлов срабатывает разный.
-    // Первый отдал страницу — автоматически пробуем второй
+    // Порядок попыток Drive: 0 — uc-ссылка, 1 — usercontent-ссылка,
+    // 2 — uc-ссылка + uuid из страницы подтверждения
     NSString *_dlPrimary;
     NSString *_dlAlt;
     int _dlAttempt;
@@ -497,10 +509,10 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
     [viewer release];
 }
 
-#pragma mark - Подготовка ссылок Drive: два формата прямой выдачи
+#pragma mark - Подготовка ссылок Drive: три уровня обхода
 
-// Готовит основной и запасной адрес; у Drive они работают по-разному
-// на разных файлах, поэтому запасной обязателен
+// Основной адрес — uc-ссылка (она стабильнее на iOS 6),
+// запасной — usercontent, третий уровень — uuid из страницы подтверждения
 - (void)prepareDownloadURLs:(NSString *)raw {
     [_dlPrimary release];
     _dlPrimary = nil;
@@ -513,23 +525,9 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
     NSString *fid = RSDriveID(raw);
     if (fid) {
         _dlPrimary = [[NSString stringWithFormat:
-            @"https://drive.usercontent.google.com/download?id=%@&export=download&confirm=t", fid] retain];
-        _dlAlt = [[NSString stringWithFormat:
             @"https://drive.google.com/uc?export=download&confirm=t&id=%@", fid] retain];
-        return;
-    }
-
-    // Уже прямая uc-ссылка: гарантируем confirm=t, запасной — usercontent-формат
-    if ([raw hasPrefix:@"https://drive.google.com/uc?"]) {
-        NSString *u = raw;
-        if ([u rangeOfString:@"confirm="].location == NSNotFound) {
-            u = [u stringByAppendingString:@"&confirm=t"];
-        }
-        NSString *idStr = RSDriveID(u);
-        _dlPrimary = [u retain];
-        _dlAlt = idStr ? [[NSString stringWithFormat:
-            @"https://drive.usercontent.google.com/download?id=%@&export=download&confirm=t", idStr] retain]
-                       : [u retain];
+        _dlAlt = [[NSString stringWithFormat:
+            @"https://drive.usercontent.google.com/download?id=%@&export=download&confirm=t", fid] retain];
         return;
     }
 
@@ -590,9 +588,7 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
 
 // Открываем файл заново с нуля: при повторной попытке старое содержимое стирается
 - (BOOL)resetDownloadFile {
-    [_dlFile closeFile];
-    [_dlFile release];
-    _dlFile = nil;
+    if (_dlFile) { [_dlFile closeFile]; [_dlFile release]; _dlFile = nil; }
 
     NSFileManager *fm = [NSFileManager defaultManager];
     if ([fm fileExistsAtPath:_dlPath]) [fm removeItemAtPath:_dlPath error:nil];
@@ -733,6 +729,12 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
     long long expected = [resp expectedContentLength];
     _dlExpected = (expected > 0) ? expected : 0;
     _dlReceived = 0;
+
+    NSString *mime = [(NSHTTPURLResponse *)resp MIMEType];
+    dlog([NSString stringWithFormat:@"download: ответ код=%d, тип=%@, ожидается %lld байт",
+          (int)[(NSHTTPURLResponse *)resp statusCode],
+          (mime ? mime : @"?"), expected]);
+
     [self updateProgressUI];
 }
 
@@ -762,7 +764,23 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
 }
 
 - (void)connection:(id)conn didFailWithError:(NSError *)err {
-    dlog([NSString stringWithFormat:@"download: ошибка сети %@", err.localizedDescription]);
+    dlog([NSString stringWithFormat:@"download: ошибка сети %@ (домен %@, код %ld)",
+          err.localizedDescription ? err.localizedDescription : @"?",
+          err.domain, (long)err.code]);
+
+    // Сеть оборвалась на основном адресе — пробуем запасной, прежде чем сдаваться
+    if (_dlAttempt == 0 && _dlAlt && ![_dlAlt isEqualToString:_dlPrimary]) {
+        _dlAttempt = 1;
+        [_dlPrimary release];
+        _dlPrimary = [_dlAlt retain];
+        dlog([NSString stringWithFormat:@"download: повтор через %@", _dlPrimary]);
+        if ([self resetDownloadFile]) {
+            [self cancelConnection];
+            [self startDownloadWithURL:[NSURL URLWithString:_dlPrimary]];
+            return;
+        }
+    }
+
     [self cancelConnection];
     [self removeDownloadOverlay];
     [self showDelayedAlertWithTitle:@"Ошибка"
@@ -817,15 +835,25 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
         return;
     }
 
-    // Сервер отдал страницу вместо файла: у Drive есть второй формат
-    // прямой выдачи — пробуем его, прежде чем пугать пользователя
+    // Пришла страница подтверждения Drive: в ней скрытое поле uuid.
+    // Собираем настоящую ссылку скачивания с этим uuid — так обходит
+    // экран «файл слишком большой для проверки на вирусы»
     if (sz > 0 && [self headLooksLikeHTML:head]) {
-        dlog([NSString stringWithFormat:@"download: пришла страница, попытка %d", _dlAttempt]);
-        if (_dlAttempt == 0 && _dlAlt && ![_dlAlt isEqualToString:_dlPrimary]) {
-            _dlAttempt = 1;
+        dlog([NSString stringWithFormat:@"download: пришла страница подтверждения, попытка %d", _dlAttempt]);
+
+        NSString *html = [NSString stringWithContentsOfFile:_dlPath
+                                                   encoding:NSUTF8StringEncoding error:nil];
+        NSString *uuid = RSExtractHTMLValue(html, @"uuid");
+        NSString *fid = RSDriveID(_dlPrimary);
+        if (!fid) fid = RSDriveID([_app objectForKey:@"url"]);
+
+        if (uuid.length > 0 && fid && _dlAttempt < 2) {
+            _dlAttempt = 2;
             [_dlPrimary release];
-            _dlPrimary = [_dlAlt retain];
-            dlog([NSString stringWithFormat:@"download: повтор через %@", _dlPrimary]);
+            _dlPrimary = [[NSString stringWithFormat:
+                @"https://drive.usercontent.google.com/download?id=%@&export=download&confirm=t&uuid=%@",
+                fid, uuid] retain];
+            dlog([NSString stringWithFormat:@"download: повтор с uuid через %@", _dlPrimary]);
             if ([self resetDownloadFile]) {
                 [self showDownloadOverlay];
                 [self startDownloadWithURL:[NSURL URLWithString:_dlPrimary]];

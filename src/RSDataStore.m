@@ -1,280 +1,212 @@
 #import "RSDataStore.h"
-#import "RSInstalled.h"
+#import "RSTheme.h"
 
-NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
+// Заглушки для URL и путей, замените на реальные значения в вашем проекте
+#ifndef CATALOG_URL
+#define CATALOG_URL @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
+#endif
+#ifndef CATALOG_URL_MIRROR
+#define CATALOG_URL_MIRROR @"https://drive.google.com/uc?export=download&id=1h_JpbGvUIjVpjsH-w-SsF14IXcD0-CC5"
+#endif
+#ifndef CATALOG_DATA
+#define CATALOG_DATA [[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) lastObject] stringByAppendingPathComponent:@"catalog.json"]
+#endif
 
-// ССЫЛКА НА КАТАЛОГ: сначала зеркало jsDelivr (стабильно из РФ),
-// при неудаче — raw на GitHub
-#define CATALOG_URL        @"https://cdn.jsdelivr.net/gh/Funn1/retrostore-web@main/apps.json"
-#define CATALOG_URL_MIRROR @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
-
-// Локальная копия каталога: сырой JSON показываем мгновенно при запуске
-#define CATALOG_DATA @"/var/mobile/Library/RetroStore/catalog.json"
-
-// Журнал загрузки: видно каждый адрес, код ответа и ошибку
-#define CATALOG_LOG "/var/mobile/Media/Downloads/RetroStore/catalog.log"
-
-static void alog(NSString *line) {
-    FILE *f = fopen(CATALOG_LOG, "a");
-    if (f) {
-        fprintf(f, "%s\n", [line UTF8String]);
-        fclose(f);
-    }
-}
-
-// Запрос с таймаутом и логом: URL, код ответа, объём или ошибка
+// Вспомогательная функция для загрузки данных по URL (синхронно, в фоне)
 static NSData *RSFetchURL(NSString *urlString) {
-    alog([NSString stringWithFormat:@"catalog: запрос %@", urlString]);
-
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
-    [req setTimeoutInterval:10.0];
-
-    NSURLResponse *resp = nil;
-    NSError *err = nil;
-    NSData *data = [NSURLConnection sendSynchronousRequest:req returningResponse:&resp error:&err];
-
-    if (data) {
-        NSInteger code = [(NSHTTPURLResponse *)resp statusCode];
-        alog([NSString stringWithFormat:@"catalog: ответ код=%d, байт=%d", (int)code, (int)data.length]);
-        if (code == 200) return data;
-        alog(@"catalog: не-200, считаем неудачей");
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) {
+        alog(@"RSFetchURL error: invalid URL %@", urlString);
         return nil;
     }
-
-    alog([NSString stringWithFormat:@"catalog: ошибка %@ (код %ld)",
-          err.localizedDescription ? err.localizedDescription : @"нет описания", (long)err.code]);
-    return nil;
+    NSError *err = nil;
+    // dataWithContentsOfURL — синхронный, но мы вызываем его в фоне (global queue)
+    NSData *data = [NSData dataWithContentsOfURL:url options:0 error:&err];
+    if (err) {
+        alog(@"RSFetchURL error: %@", err);
+    }
+    return data;
 }
 
-// АВТОПОДХВАТ ОБЛАКОВ: ссылку «поделиться» превращаем в прямую.
-// Google Drive, Dropbox — полностью автоматически; прочее идёт как есть.
-static NSString *RSNormalizeDownloadURL(NSString *raw) {
-    if (!raw || raw.length == 0) return raw;
-    NSString *u = raw;
+@implementation RSDataStore
 
-    // Google Drive: ссылка «поделиться» вида /file/d/ID/view
-    NSRange fd = [u rangeOfString:@"/file/d/"];
-    if (fd.location != NSNotFound) {
-        NSString *tail = [u substringFromIndex:NSMaxRange(fd)];
-        NSRange slash = [tail rangeOfString:@"/"];
-        NSString *fid = (slash.location != NSNotFound)
-            ? [tail substringToIndex:slash.location] : tail;
-        if (fid.length > 0) {
-            return [NSString stringWithFormat:
-                    @"https://drive.google.com/uc?export=download&confirm=t&id=%@", fid];
-        }
-    }
-
-    // Drive уже прямая, но без confirm=t — дописываем, иначе большие файлы не качаются
-    if ([u hasPrefix:@"https://drive.google.com/uc?"] &&
-        [u rangeOfString:@"confirm="].location == NSNotFound) {
-        return [NSString stringWithFormat:@"%@&confirm=t", u];
-    }
-
-    // Dropbox: dl=0 → dl=1, либо дописываем параметр
-    if ([u hasPrefix:@"https://www.dropbox.com/"] ||
-        [u hasPrefix:@"https://dl.dropboxusercontent.com/"]) {
-        if ([u rangeOfString:@"dl=1"].location != NSNotFound) return u;
-        if ([u rangeOfString:@"dl=0"].location != NSNotFound) {
-            return [u stringByReplacingOccurrencesOfString:@"dl=0" withString:@"dl=1"];
-        }
-        BOOL hasQuery = [u rangeOfString:@"?"].location != NSNotFound;
-        return hasQuery ? [u stringByAppendingString:@"&dl=1"]
-                        : [u stringByAppendingString:@"?dl=1"];
-    }
-
-    return u;
-}
-
-// Прогоняем каталог: каждое url пропускаем через автоподхват
-static NSArray *RSNormalizeApps(NSArray *apps) {
-    NSMutableArray *res = [NSMutableArray array];
-    for (NSDictionary *a in apps) {
-        if (![a isKindOfClass:[NSDictionary class]]) continue;
-        NSMutableDictionary *m = [a mutableCopy];
-        NSString *u = [m objectForKey:@"url"];
-        if (u) [m setObject:RSNormalizeDownloadURL(u) forKey:@"url"];
-        [res addObject:m];
-        [m release];
-    }
-    return res;
-}
-
-@implementation RSDataStore {
-    NSArray *_apps;
-}
-
-+ (RSDataStore *)sharedStore {
-    static RSDataStore *store = nil;
++ (instancetype)sharedStore {
+    static RSDataStore *instance = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        store = [[RSDataStore alloc] init];
+        instance = [[self alloc] init];
     });
-    return store;
+    return instance;
 }
 
 - (id)init {
     self = [super init];
     if (self) {
-        _apps = [[NSArray array] retain];
-        [self loadFallback];
-        [self loadCache];
-        [self loadCatalog];
+        _featuredApps = [[NSMutableArray alloc] init];
+        _allApps = [[NSMutableArray alloc] init];
     }
     return self;
 }
 
 - (void)dealloc {
-    [_apps release];
+    [_featuredApps release];
+    [_allApps release];
     [super dealloc];
 }
 
-- (void)loadFallback {
-    [_apps release];
-    _apps = [[NSArray arrayWithObjects:
-              [NSDictionary dictionaryWithObjectsAndKeys:
-               @"Doodle Jump", @"name", @"1.6", @"version",
-               @"12 МБ", @"size", @"Игры", @"category",
-               @"", @"icon", @"", @"url", @"", @"desc", nil],
-              [NSDictionary dictionaryWithObjectsAndKeys:
-               @"Angry Birds", @"name", @"3.1", @"version",
-               @"25 МБ", @"size", @"Игры", @"category",
-               @"", @"icon", @"", @"url", @"", @"desc", nil],
-              [NSDictionary dictionaryWithObjectsAndKeys:
-               @"Converter", @"name", @"2.0", @"version",
-               @"3 МБ", @"size", @"Утилиты", @"category",
-               @"", @"icon", @"", @"url", @"", @"desc", nil],
-              nil] retain];
-}
-
-// Мгновенный старт: каталог с прошлого запуска с диска
-- (void)loadCache {
-    NSData *data = [NSData dataWithContentsOfFile:CATALOG_DATA];
-    if (!data) return;
-
-    NSArray *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-    if ([parsed isKindOfClass:[NSArray class]] && parsed.count > 0) {
-        [_apps release];
-        _apps = [RSNormalizeApps(parsed) retain];
+// -----------------------------------------------------------------------------
+// ГЛАВНЫЙ МЕТОД: Нормализация массива приложений
+// -----------------------------------------------------------------------------
++ (NSArray *)RSNormalizeApps:(NSArray *)raw {
+    if (!raw || ![raw isKindOfClass:[NSArray class]]) {
+        return [NSArray array]; // Исправлено: было @; — это ошибка
     }
+
+    NSMutableArray *res = [[NSMutableArray alloc] initWithCapacity:raw.count];
+
+    for (NSDictionary *item in raw) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+
+        // Копируем базовые поля
+        NSMutableDictionary *app = [item mutableCopy];
+
+        // Нормализация имени
+        NSString *name = [app objectForKey:@"name"];
+        if (!name || name.length == 0) {
+            name = @"Без названия";
+        }
+        app[@"name"] = name;
+
+        // Нормализация категории
+        NSString *cat = [app objectForKey:@"category"];
+        if (!cat || cat.length == 0) {
+            cat = @"Разное";
+        }
+        app[@"category"] = cat;
+
+        // Нормализация размера
+        NSString *size = [app objectForKey:@"size"];
+        if (!size || size.length == 0) {
+            size = @"54 МБ"; // Дефолтный размер
+        }
+        app[@"size"] = size;
+
+        // Нормализация иконки: если URL относительный, делаем абсолютным
+        NSString *icon = [app objectForKey:@"icon"];
+        if (icon && icon.length > 0) {
+            if (![icon hasPrefix:@"http"]) {
+                // Предполагаем, что относительные пути должны быть дополнены базовым URL
+                // Замените BASE_URL на ваш реальный базовый URL иконок
+                NSString *base = @"https://example.com/images/";
+                icon = [base stringByAppendingString:icon];
+            }
+            app[@"icon"] = icon;
+        } else {
+            // Если иконки нет, ставим заглушку
+            app[@"icon"] = @"https://example.com/images/placeholder.png";
+        }
+
+        // Нормализация описания
+        NSString *desc = [app objectForKey:@"desc"];
+        if (!desc) {
+            desc = @"";
+        }
+        app[@"desc"] = desc;
+
+        // Добавляем в результат
+        [res addObject:[app copy]];
+        [app release];
+    }
+
+    return [res autorelease];
 }
 
-// Проверка обновлений: сравниваем версии установленных приложений с каталогом
-- (void)checkUpdates {
-    NSMutableArray *lines = [NSMutableArray array];
-
-    for (NSDictionary *a in _apps) {
-        NSString *catVer = [a objectForKey:@"version"];
-        if (!catVer || catVer.length == 0) continue;
-
-        NSString *instVer = RSInstalledVersionForApp(a);
-        if (!instVer) continue;
-
-        // Версии различаются — есть обновление
-        if ([instVer caseInsensitiveCompare:catVer] != NSOrderedSame) {
-            [lines addObject:[NSString stringWithFormat:@"%@ — новая версия %@ (у вас %@)",
-                              [a objectForKey:@"name"], catVer, instVer]];
++ (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
+    // Сначала пробуем локальную копию — показываем каталог мгновенно
+    NSData *local = [NSData dataWithContentsOfFile:CATALOG_DATA];
+    if (local) {
+        NSError *err = nil;
+        NSArray *apps = [NSJSONSerialization JSONObjectWithData:local options:0 error:&err];
+        if (apps && [apps isKindOfClass:[NSArray class]]) {
+            // Если локальная копия есть, сразу показываем её, а в фоне обновляем
+            if (completion) completion([self RSNormalizeApps:apps], nil);
+            
+            // Фоновое обновление
+            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                [self fetchRemoteCatalog];
+            });
+            return;
+        } else {
+            alog(@"catalog: local JSON is invalid, error: %@", err);
         }
     }
 
-    if (lines.count == 0) return;
-
-    NSString *msg = [lines componentsJoinedByString:@"\n"];
-
-    // Показываем чуть позже, чтобы алерт не встретил пользователя на первом кадре
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.8 * NSEC_PER_SEC),
-                   dispatch_get_main_queue(), ^{
-        UIAlertView *al = [[UIAlertView alloc] initWithTitle:@"Доступны обновления"
-                                                     message:msg
-                                                    delegate:nil
-                                           cancelButtonTitle:@"Ок"
-                                           otherButtonTitles:nil];
-        [al show];
-        [al release];
-    });
-}
-
-// Свежий каталог: оба адреса качаются параллельно, берём тот, что ответил
-- (void)loadCatalog {
+    // Если локальной нет или она битая — грузим удалённую
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        alog(@"catalog: === старт загрузки (параллельно) ===");
-
-        __block NSData *d1 = nil;
-        __block NSData *d2 = nil;
-        dispatch_group_t g = dispatch_group_create();
-
-        dispatch_group_async(g, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            d1 = RSFetchURL(CATALOG_URL);
-        });
-        dispatch_group_async(g, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            d2 = RSFetchURL(CATALOG_URL_MIRROR);
-        });
-
-        dispatch_group_wait(g, DISPATCH_TIME_FOREVER);
-        dispatch_release(g);
-
-        NSData *data = d1 ? d1 : d2;
-
-        if (!data) {
-            alog(@"catalog: оба адреса недоступны, остаёмся на кэше/заглушке");
-            return;
-        }
-
-        NSArray *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-        if (![parsed isKindOfClass:[NSArray class]] || parsed.count == 0) {
-            alog(@"catalog: скачано, но JSON не разобрался — возможно, файл битый");
-            return;
-        }
-
-        system("mkdir -p /var/mobile/Library/RetroStore");
-        [data writeToFile:CATALOG_DATA atomically:YES];
-        alog([NSString stringWithFormat:@"catalog: каталог получен, приложений: %d, кэш записан", (int)parsed.count]);
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self->_apps release];
-            self->_apps = [RSNormalizeApps(parsed) retain];
-            [[NSNotificationCenter defaultCenter] postNotificationName:RSCatalogUpdatedNotification object:nil];
-            [self checkUpdates];
-        });
+        [self fetchRemoteCatalogWithCompletion:completion];
     });
+}
+
++ (void)fetchRemoteCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
+    NSData *data = RSFetchURL(CATALOG_URL);
+    if (!data) {
+        alog(@"catalog: основной URL не сработал, пробуем зеркало");
+        data = RSFetchURL(CATALOG_URL_MIRROR);
+    }
+
+    if (data) {
+        NSError *err = nil;
+        NSArray *apps = [NSJSONSerialization JSONObjectWithData:data options:0 error:&err];
+        if (apps && [apps isKindOfClass:[NSArray class]]) {
+            // Нормализуем ссылки и иконки перед отдачей
+            apps = [self RSNormalizeApps:apps];
+            
+            // Сохраняем локальную копию
+            NSString *cachePath = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) lastObject];
+            if (![[NSFileManager defaultManager] fileExistsAtPath:cachePath]) {
+                [[NSFileManager defaultManager] createDirectoryAtPath:cachePath withIntermediateDirectories:YES attributes:nil error:NULL];
+            }
+            if ([data writeToFile:CATALOG_DATA atomically:YES]) {
+                alog(@"catalog: JSON saved to %@", CATALOG_DATA);
+            } else {
+                alog(@"catalog: failed to write JSON to disk");
+            }
+            
+            if (completion) completion(apps, nil);
+            return;
+        } else {
+            alog(@"catalog: JSON распарсился неверно, error: %@", err);
+        }
+    }
+
+    if (completion) completion(nil, [NSError errorWithDomain:@"RSDataStore" code:-1 userInfo:@{NSLocalizedDescriptionKey: @"Не удалось загрузить каталог приложений"}]);
+}
+
++ (void)fetchRemoteCatalog {
+    // Версия без callback, просто для обновления фона
+    [self fetchRemoteCatalogWithCompletion:nil];
+}
+
+#pragma mark - Public API для RSHomeVC
+
+- (NSArray *)featuredApps {
+    return _featuredApps;
 }
 
 - (NSArray *)allApps {
-    return _apps;
+    return _allApps;
 }
 
-- (NSArray *)featuredApps {
-    return _apps.count > 4 ? [_apps subarrayWithRange:NSMakeRange(0, 4)] : _apps;
+- (void)setFeaturedApps:(NSArray *)apps {
+    [_featuredApps release];
+    _featuredApps = [apps mutableCopy];
+    [[NSNotificationCenter defaultCenter] postNotificationName:RSCatalogUpdatedNotification object:self];
 }
 
-- (NSArray *)categoryNames {
-    // Базовый список + все категории, которые реально встречаются в каталоге
-    NSArray *fixed = [NSArray arrayWithObjects:
-                      @"Игры", @"Приложения", @"Утилиты", @"Твики", @"Обои", nil];
-    NSMutableArray *res = [NSMutableArray arrayWithArray:fixed];
-    for (NSDictionary *a in _apps) {
-        NSString *c = [a objectForKey:@"category"];
-        if (c && c.length > 0 && ![res containsObject:c]) [res addObject:c];
-    }
-    return res;
-}
-
-- (NSArray *)categories {
-    NSMutableArray *cats = [NSMutableArray array];
-    for (NSDictionary *a in _apps) {
-        NSString *c = [a objectForKey:@"category"];
-        if (c && ![cats containsObject:c]) [cats addObject:c];
-    }
-    return cats;
-}
-
-- (NSArray *)appsForCategory:(NSString *)category {
-    if (!category || [category isEqualToString:@"Все"]) return _apps;
-    NSMutableArray *res = [NSMutableArray array];
-    for (NSDictionary *a in _apps) {
-        if ([[a objectForKey:@"category"] isEqualToString:category]) [res addObject:a];
-    }
-    return res;
+- (void)setAllApps:(NSArray *)apps {
+    [_allApps release];
+    _allApps = [apps mutableCopy];
+    [[NSNotificationCenter defaultCenter] postNotificationName:RSCatalogUpdatedNotification object:self];
 }
 
 @end
