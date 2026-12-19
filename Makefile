@@ -13,7 +13,7 @@ include $(THEOS_MAKE_PATH)/application.mk
 
 TOOL_NAME = RetroHelper
 RetroHelper_FILES = src/RetroHelper.m
-RetroHelper_INSTALL_PATH = /Applications/RetroStore.app/RetroHelper
+RetroHelper_INSTALL_PATH = /Applications/RetroStore.app
 
 include $(THEOS_MAKE_PATH)/tool.mk
 
