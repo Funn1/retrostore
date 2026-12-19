@@ -44,6 +44,38 @@
     return total;
 }
 
+#pragma mark - Иконки категорий
+
+// Отдельные иконки для категорий: лежат в папке cats репозитория.
+// Файла нет — остаётся эмодзи, ничего не ломается.
+- (NSString *)iconURLForCategory:(NSString *)cat {
+    NSString *file = nil;
+
+    if ([cat isEqualToString:@"Игры"])         file = @"Games.png";
+    else if ([cat isEqualToString:@"Приложения"])   file = @"Apps.png";
+    else if ([cat isEqualToString:@"Другое"])       file = @"Other.png";
+    else if ([cat isEqualToString:@"Аркады"])       file = @"Arcade.png";
+    else if ([cat isEqualToString:@"Гонки"])        file = @"Racing.png";
+    else if ([cat isEqualToString:@"Головоломки"])  file = @"Puzzle.png";
+    else if ([cat isEqualToString:@"РПГ"])          file = @"RPG.png";
+    else if ([cat isEqualToString:@"Экшен"])        file = @"Action.png";
+    else if ([cat isEqualToString:@"Стратегии"])    file = @"Strategy.png";
+    else if ([cat isEqualToString:@"Симуляторы"])   file = @"Simulation.png";
+    else if ([cat isEqualToString:@"Интернет"])     file = @"Internet.png";
+    else if ([cat isEqualToString:@"Общение"])      file = @"Social.png";
+    else if ([cat isEqualToString:@"Видео"])        file = @"Video.png";
+    else if ([cat isEqualToString:@"Музыка"])       file = @"Music.png";
+    else if ([cat isEqualToString:@"Фото"])         file = @"Photo.png";
+    else if ([cat isEqualToString:@"Финансы"])      file = @"Finance.png";
+    else if ([cat isEqualToString:@"Обои"])         file = @"Wallpaper.png";
+    else if ([cat isEqualToString:@"Утилиты"])      file = @"Utilities.png";
+    else if ([cat isEqualToString:@"Твики"])        file = @"Tweaks.png";
+
+    if (!file) return nil;
+    return [NSString stringWithFormat:
+            @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/cats/%@", file];
+}
+
 #pragma mark - Жизненный цикл
 
 - (id)init {
@@ -227,38 +259,31 @@
     title.text = cat;
 
     int count;
-    NSArray *catApps;
     if (_group == nil) {
         count = [self countForGroup:cat];
-        catApps = nil;
     } else {
-        catApps = [[RSDataStore sharedStore] appsForCategory:cat];
-        count = (int)catApps.count;
+        count = (int)[[[RSDataStore sharedStore] appsForCategory:cat] count];
     }
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%d", count];
 
-    // Настоящая иконка: берём первое приложение категории и грузим его иконку.
-    // Не загрузилась — остаётся эмодзи.
-    if (catApps && catApps.count > 0) {
-        NSDictionary *first = [catApps objectAtIndex:0];
-        NSString *iconUrl = [first objectForKey:@"icon"];
+    // Своя иконка категории из папки cats. Не загрузилась — остаётся эмодзи.
+    NSString *iconUrl = [self iconURLForCategory:cat];
+    if (iconUrl) {
         NSString *catName = cat;
-        if (iconUrl && iconUrl.length > 5) {
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                UIImage *img = RSImageForIcon(iconUrl);
-                if (img) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        // ячейка могла уйти в переиспользование — проверяем категорию
-                        NSIndexPath *cur = [_table indexPathForCell:cell];
-                        if (cur && cur.row < (NSInteger)_cats.count &&
-                            [catName isEqualToString:[_cats objectAtIndex:cur.row]]) {
-                            badge.image = img;
-                            letter.hidden = YES;
-                        }
-                    });
-                }
-            });
-        }
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            UIImage *img = RSImageForIcon(iconUrl);
+            if (img) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    // ячейка могла уйти в переиспользование — проверяем категорию
+                    NSIndexPath *cur = [_table indexPathForCell:cell];
+                    if (cur && cur.row < (NSInteger)_cats.count &&
+                        [catName isEqualToString:[_cats objectAtIndex:cur.row]]) {
+                        badge.image = img;
+                        letter.hidden = YES;
+                    }
+                });
+            }
+        });
     }
 
     return cell;
