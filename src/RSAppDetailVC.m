@@ -84,11 +84,12 @@ static id RSURLRequestWithURL(NSURL *url) {
     UIAlertView *_progressAlert;
     UIProgressView *_progressBar;
     UIAlertView *_installAlert;
-    NSMutableData *_dlData;
     long long _dlExpected;
-    id _dlConn; // NSURLConnection ищем в рантайме, без линковки
+    long long _dlReceived;
+    id _dlConn;
     NSString *_dlPath;
     NSString *_dlExt;
+    NSFileHandle *_dlFile;
 }
 
 - (id)initWithApp:(NSDictionary *)app {
@@ -106,7 +107,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     [_shots release];
     [_progressAlert release];
     [_installAlert release];
-    [_dlData release];
+    [_dlFile release];
     [_dlPath release];
     [_dlExt release];
     [super dealloc];
@@ -363,7 +364,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     return s;
 }
 
-#pragma mark - Скачивание пакета (с прогрессом)
+#pragma mark - Скачивание пакета (поток сразу на диск, без копии в памяти)
 
 - (void)downloadTapped {
     NSString *urlString = [_app objectForKey:@"url"];
@@ -378,10 +379,8 @@ static id RSURLRequestWithURL(NSURL *url) {
         return;
     }
 
-    // Если ссылка на страницу облака — превращаем её в прямую
     urlString = [self directURLFromString:urlString];
 
-    // Папка загрузок (создаём всю цепочку, если её нет)
     NSString *dir = @"/var/mobile/Media/Downloads/RetroStore";
     NSFileManager *fm = [NSFileManager defaultManager];
     if (![fm fileExistsAtPath:dir]) {
@@ -391,7 +390,6 @@ static id RSURLRequestWithURL(NSURL *url) {
                                  error:nil];
     }
 
-    // Имя файла: Название_версия.расширение (апострофы вырезаем — они ломают команды установки)
     NSString *safeName = [[[[[_app objectForKey:@"name"]
         stringByReplacingOccurrencesOfString:@"/" withString:@"_"]
         stringByReplacingOccurrencesOfString:@"\\" withString:@"_"]
@@ -409,9 +407,27 @@ static id RSURLRequestWithURL(NSURL *url) {
     [_dlExt release];
     _dlExt = [ext retain];
 
+    // Пакеты по 50+ МБ копим на диске, не в памяти:
+    // 55 МБ в буфере на 4S — верный способ получить вылет на «100%»
+    [_dlFile release];
+    _dlFile = nil;
+    if ([fm fileExistsAtPath:_dlPath]) [fm removeItemAtPath:_dlPath error:nil];
+    if (![@"" writeToFile:_dlPath atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
+        UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Ошибка"
+                                                    message:@"Нет доступа к папке загрузок."
+                                                   delegate:nil
+                                          cancelButtonTitle:@"Ок"
+                                          otherButtonTitles:nil];
+        [a show];
+        [a release];
+        return;
+    }
+    _dlFile = [[NSFileHandle fileHandleForWritingAtPath:_dlPath] retain];
+    _dlExpected = 0;
+    _dlReceived = 0;
+
     NSURL *url = [NSURL URLWithString:urlString];
 
-    // Диалог с прогрессом: полоса + проценты в сообщении
     UIAlertView *progress = [[UIAlertView alloc] initWithTitle:@"Скачивание…"
                                                        message:@"Подготовка…"
                                                       delegate:nil
@@ -436,20 +452,11 @@ static id RSURLRequestWithURL(NSURL *url) {
     _progressAlert = progress;
     [progress release];
 
-    // Буфер приёма
-    [_dlData release];
-    _dlData = [[NSMutableData data] retain];
-    _dlExpected = 0;
-
     [self startDownloadWithURL:url];
 }
 
-// Ищем NSURLConnection и строим запрос в рантайме, без линковки:
-// на разных iOS эти классы экспортируются разными фреймворками
 - (void)startDownloadWithURL:(NSURL *)url {
     Class connClass = objc_getClass("NSURLConnection");
-
-    // Если класс ещё не загружен — пробуем принудительно подгрузить CFNetwork
     if (!connClass) {
         dlopen("/System/Library/Frameworks/CFNetwork.framework/CFNetwork", RTLD_LAZY);
         connClass = objc_getClass("NSURLConnection");
@@ -484,13 +491,16 @@ static id RSURLRequestWithURL(NSURL *url) {
     }
 }
 
-// Запасной путь без прогресса: если NSURLConnection найти не удалось
 - (void)fallbackDownload:(NSURL *)url {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         NSData *data = [NSData dataWithContentsOfURL:url];
+        if (data && data.length > 0 && _dlFile) {
+            [_dlFile seekToFileOffset:0];
+            [_dlFile writeData:data];
+            _dlReceived = (long long)data.length;
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (data && data.length > 0) {
-                [_dlData setData:data];
+            if (_dlReceived > 0) {
                 [self finishDownload];
             } else {
                 [self closeDownloadUI];
@@ -504,25 +514,31 @@ static id RSURLRequestWithURL(NSURL *url) {
 
 - (void)connection:(id)conn didReceiveResponse:(id)resp {
     long long expected = [resp expectedContentLength];
-    _dlExpected = (expected > 0) ? expected : 0; // -1 значит «размер неизвестен»
+    _dlExpected = (expected > 0) ? expected : 0;
+    _dlReceived = 0;
     [self updateProgressUI];
 }
 
 - (void)connection:(id)conn didReceiveData:(NSData *)data {
-    [_dlData appendData:data];
+    @try {
+        [_dlFile writeData:data];
+        _dlReceived += (long long)data.length;
+    } @catch (NSException *e) {
+        // место на диске кончилось — останавливаем приём
+        [self cancelConnection];
+    }
     [self updateProgressUI];
 }
 
 - (void)updateProgressUI {
     if (!_progressAlert) return;
     if (_dlExpected > 0) {
-        float p = (float)_dlData.length / (float)_dlExpected;
+        float p = (float)_dlReceived / (float)_dlExpected;
         if (p > 1.0) p = 1.0;
         _progressBar.progress = p;
         _progressAlert.message = [NSString stringWithFormat:@"%.0f %%", p * 100.0];
     } else {
-        // Размер сервер не сообщил — показываем сколько уже скачалось
-        _progressAlert.message = [NSString stringWithFormat:@"%.1f МБ", _dlData.length / 1048576.0];
+        _progressAlert.message = [NSString stringWithFormat:@"%.1f МБ", _dlReceived / 1048576.0];
     }
 }
 
@@ -531,8 +547,6 @@ static id RSURLRequestWithURL(NSURL *url) {
 }
 
 - (void)connection:(id)conn didFailWithError:(NSError *)err {
-    [_dlData release];
-    _dlData = nil;
     [self closeDownloadUI];
     [self showDelayedAlertWithTitle:@"Ошибка"
                             message:@"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова."
@@ -540,6 +554,7 @@ static id RSURLRequestWithURL(NSURL *url) {
 }
 
 - (void)closeDownloadUI {
+    if (_dlFile) { [_dlFile closeFile]; [_dlFile release]; _dlFile = nil; }
     [_progressAlert dismissWithClickedButtonIndex:0 animated:YES];
     [_progressAlert release];
     _progressAlert = nil;
@@ -548,30 +563,35 @@ static id RSURLRequestWithURL(NSURL *url) {
 }
 
 - (void)finishDownload {
-    // Проверки: файл скачался и это действительно пакет, а не страница облака
+    if (_dlFile) { [_dlFile closeFile]; [_dlFile release]; _dlFile = nil; }
+
+    NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:_dlPath error:nil];
+    unsigned long long sz = attrs ? [attrs fileSize] : 0;
+
+    // Первые байты файла: ipa — это zip (PK), deb — ar-архив (!<arch>)
     BOOL looksOK = NO;
-    if (_dlData.length > 0) {
+    if (sz > 8) {
+        NSFileHandle *rh = [NSFileHandle fileHandleForReadingAtPath:_dlPath];
+        NSData *head = [rh readDataOfLength:8];
+        [rh closeFile];
         if ([_dlExt caseInsensitiveCompare:@"ipa"] == NSOrderedSame) {
-            // ipa — это zip, начинается с "PK"
-            if (_dlData.length > 4) {
-                const char *bytes = (const char *)[_dlData bytes];
-                looksOK = (bytes[0] == 'P' && bytes[1] == 'K');
-            }
+            const char *b = (const char *)[head bytes];
+            looksOK = (b && b[0] == 'P' && b[1] == 'K');
         } else {
-            looksOK = YES; // deb и прочие — проверяем только непустоту
+            NSData *sig = [NSData dataWithBytes:"!<arch>" length:7];
+            looksOK = [[head subdataWithRange:NSMakeRange(0, 7)] isEqualToData:sig];
         }
     }
 
     BOOL canInstall = NO;
     NSString *title, *message;
 
-    if (looksOK && [_dlData writeToFile:_dlPath atomically:YES]) {
+    if (looksOK) {
         canInstall = YES;
         title = @"Файл скачан";
         message = [NSString stringWithFormat:@"%@ · %.1f МБ\nУстановить сейчас?",
-                   [_dlPath lastPathComponent], _dlData.length / 1048576.0];
-    } else if (_dlData.length > 0 && !looksOK) {
-        // Сервер отдал не файл, а страницу
+                   [_dlPath lastPathComponent], sz / 1048576.0];
+    } else if (sz > 0) {
         title = @"Ошибка";
         message = @"Сервер вернул не файл, а страницу.\nПроверьте ссылку в apps.json.";
     } else {
@@ -579,8 +599,6 @@ static id RSURLRequestWithURL(NSURL *url) {
         message = @"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова.";
     }
 
-    [_dlData release];
-    _dlData = nil;
     [self closeDownloadUI];
     [self showDelayedAlertWithTitle:title message:message canInstall:canInstall];
 }
@@ -673,14 +691,16 @@ static id RSURLRequestWithURL(NSURL *url) {
             [a release];
             return;
         }
-                NSString *ident = [_app objectForKey:@"bundle"];
+
+        // Передаём хелперу идентификатор и версию — он запишет их в installed.plist,
+        // чтобы на карточке появилась метка «УСТАНОВЛЕНО»
+        NSString *ident = [_app objectForKey:@"bundle"];
         if (!ident || ident.length == 0) ident = [_app objectForKey:@"bundleId"];
         if (!ident || ident.length == 0) ident = [_app objectForKey:@"name"];
         NSString *ver = [_app objectForKey:@"version"];
         if (!ver || ver.length == 0) ver = @"1.0";
         RSLogLine([NSString stringWithFormat:@"установка: %@ хелпером %@, id=%@, ver=%@", path, helper, ident, ver]);
         cmd = [NSString stringWithFormat:@"%@ '%@' '%@' '%@'", helper, path, ident, ver];
-
     } else {
         UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Неизвестный формат"
                                                     message:@"RetroStore умеет устанавливать файлы .deb и .ipa."
