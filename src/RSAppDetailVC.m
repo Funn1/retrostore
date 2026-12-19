@@ -331,11 +331,25 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
     [self.view addSubview:cat];
     [cat release];
 
+    // Автор: берём author, если поле заполнено, иначе запасной developer
+    NSString *author = [_app objectForKey:@"author"];
+    if (!author || author.length == 0) author = [_app objectForKey:@"developer"];
+    if (author && author.length > 0) {
+        UILabel *auth = [[UILabel alloc] initWithFrame:CGRectMake(114, 102, w - 134, 14)];
+        auth.text = [NSString stringWithFormat:@"Автор: %@", author];
+        auth.font = [UIFont systemFontOfSize:12];
+        auth.textColor = modern ? [RSTheme secondaryText] : [UIColor colorWithWhite:0.8 alpha:1.0];
+        auth.backgroundColor = [UIColor clearColor];
+        auth.lineBreakMode = NSLineBreakByTruncatingTail;
+        [self.view addSubview:auth];
+        [auth release];
+    }
+
     // Кнопка: в современных темах — Custom с фоновой картинкой-заливкой.
     // На iOS 6 это единственный способ гарантированно получить цветной фон
     // и читаемый белый заголовок
     UIButton *btn = [UIButton buttonWithType:(modern ? UIButtonTypeCustom : UIButtonTypeRoundedRect)];
-    btn.frame = CGRectMake(114, 116, 150, 34);
+    btn.frame = CGRectMake(114, 132, 150, 34);
     btn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
     if (modern) {
         [btn setBackgroundImage:[RSTheme solidImageWithColor:[RSTheme accentColor]]
@@ -362,7 +376,7 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
         BOOL actual = RSVersionsSame(instVer, [_app objectForKey:@"version"]);
         [btn setTitle:(actual ? @"СКАЧАТЬ ЗАНОВО" : @"ОБНОВИТЬ") forState:UIControlStateNormal];
 
-        UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(114, 156, w - 134, 18)];
+        UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(114, 172, w - 134, 18)];
         st.font = [UIFont systemFontOfSize:12];
         st.backgroundColor = [UIColor clearColor];
         st.text = actual
@@ -443,8 +457,9 @@ static BOOL RSBundleReallyInstalled(NSDictionary *app) {
 
     y += h + 16;
 
+    // Блок «Разработчик» внизу оставляем только если он не повторяет автора
     NSString *dev = [_app objectForKey:@"developer"];
-    if (dev && dev.length > 0) {
+    if (dev && dev.length > 0 && !(author && [dev isEqualToString:author])) {
         UILabel *devTitle = [[UILabel alloc] initWithFrame:CGRectMake(16, y, w - 32, 22)];
         devTitle.text = @"Разработчик";
         devTitle.font = [UIFont boldSystemFontOfSize:16];

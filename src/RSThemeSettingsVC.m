@@ -1,82 +1,85 @@
 #import "RSThemeSettingsVC.h"
 #import "RSTheme.h"
 
-@implementation RSThemeSettingsVC
+@interface RSThemeSettingsVC () <UITableViewDataSource, UITableViewDelegate>
+@end
 
-- (id)init {
-    self = [super initWithStyle:UITableViewStyleGrouped];
-    return self;
+@implementation RSThemeSettingsVC {
+    UITableView *_table;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"Настройки";
+    self.view.backgroundColor = [RSTheme pageBackground];
+
+    _table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStyleGrouped];
+    _table.delegate = self;
+    _table.dataSource = self;
+    _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _table.backgroundColor = [RSTheme pageBackground];
+    [self.view addSubview:_table];
+    [_table release];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(themeChanged:)
+                                                 name:RSThemeChangedNotification
+                                               object:nil];
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv {
-    return 1;
-}
-
-- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
-    return @"Тема оформления";
-}
-
-- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
-    return @"Тема применяется сразу, перезапуск не нужен.";
+- (void)themeChanged:(NSNotification *)n {
+    self.view.backgroundColor = [RSTheme pageBackground];
+    _table.backgroundColor = [RSTheme pageBackground];
+    [_table reloadData];
 }
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    return [RSTheme themeCount];
+    return 2;
 }
 
-- (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
-    return 50.0;
+- (NSString *)titleForRow:(NSInteger)row {
+    return row == 0 ? @"Классика (iOS 6)" : @"Flat";
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     static NSString *id_ = @"ThemeCell";
     UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:id_];
-    if (!cell) {
+    if (cell == nil) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:id_];
-        cell.selectionStyle = UITableViewCellSelectionStyleGray;
-
-        // Цветной образец темы
-        UIView *swatch = [[UIView alloc] initWithFrame:CGRectMake(16, 11, 28, 28)];
-        swatch.tag = 10;
-        swatch.layer.cornerRadius = 7.0;
-        swatch.layer.masksToBounds = YES;
-        swatch.layer.borderColor = [[UIColor colorWithWhite:0.78 alpha:1.0] CGColor];
-        swatch.layer.borderWidth = 1.0;
-        [cell.contentView addSubview:swatch];
-        [swatch release];
+        cell.textLabel.font = [UIFont systemFontOfSize:17];
     }
+    cell.textLabel.text = [self titleForRow:ip.row];
+    cell.textLabel.textColor = [RSTheme secondaryText];
 
-    cell.backgroundColor = [UIColor whiteColor];
-    cell.textLabel.font = [UIFont systemFontOfSize:17];
-    cell.textLabel.textColor = [RSTheme primaryText];
-    cell.textLabel.text = [RSTheme themeNameAtIndex:ip.row];
+    BOOL modern = [RSTheme isModern];
+    BOOL selected = (ip.row == 0) ? !modern : modern;
+    cell.accessoryType = selected ? UITableViewCellAccessoryCheckmark
+                                  : UITableViewCellAccessoryNone;
 
-    UIView *swatch = (UIView *)[cell viewWithTag:10];
-    swatch.backgroundColor = [RSTheme accentColorAtIndex:ip.row];
-
-    cell.accessoryType = ([RSTheme current] == ip.row)
-        ? UITableViewCellAccessoryCheckmark
-        : UITableViewCellAccessoryNone;
-
+    // Галочка перекрашивается вручную: appearance-прокси для неё на iOS 6 ненадёжен
+    cell.tintColor = [RSTheme isModern] ? [RSTheme accentColor]
+                                        : [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
     return cell;
 }
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
-    [tv deselectRowAtIndexPath:ip animated:YES];
-    if ([RSTheme current] == ip.row) return;
+    BOOL newModern = (ip.row == 1);
+    BOOL oldModern = [RSTheme isModern];
 
-    [RSTheme setCurrent:ip.row];
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    if (newModern == oldModern) return;
+
+    [RSTheme setModern:newModern];
     [RSTheme applyAppearance];
-    [[NSNotificationCenter defaultCenter] postNotificationName:RSThemeChangedNotification object:nil];
-    [tv reloadData];
+
+    // Все живые экраны перекрашиваются по уведомлению
+    [[NSNotificationCenter defaultCenter] postNotificationName:RSThemeChangedNotification
+                                                        object:nil];
+    [_table reloadData];
 }
 
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_table release];
     [super dealloc];
 }
 

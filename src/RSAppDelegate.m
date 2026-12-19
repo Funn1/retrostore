@@ -12,6 +12,9 @@
 
     [RSTheme applyAppearance];
 
+    // Маркер сборки: по нему в логе видно, какая версия стоит на телефоне
+    NSLog(@"RetroStore: delegate-start-marker-1912");
+
     RSHomeVC *home = [[RSHomeVC alloc] init];
     home.title = @"Обзор";
 
@@ -75,6 +78,12 @@
     UIColor *classicBlue = [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
     BOOL modern = [RSTheme isModern];
 
+    // На iOS 6 заголовки панелей читают только ключи UITextAttribute*,
+    // NSForegroundColorAttributeName они молча игнорируют — оттого и «сливался» текст
+    NSDictionary *titleAttrs = [NSDictionary dictionaryWithObject:
+                                [UIColor whiteColor]
+                                forKey:UITextAttributeTextColor];
+
     NSArray *navs = [NSArray arrayWithObjects:self.homeNav, self.catNav, self.setNav, nil];
     for (UINavigationController *n in navs) {
         UINavigationBar *bar = n.navigationBar;
@@ -82,16 +91,11 @@
             [bar setBackgroundImage:[RSTheme solidImageWithColor:[RSTheme accentColor]]
                      forBarMetrics:UIBarMetricsDefault];
             bar.tintColor = [UIColor whiteColor];
-            [bar setTitleTextAttributes:[NSDictionary dictionaryWithObject:
-                                         [UIColor whiteColor]
-                                         forKey:NSForegroundColorAttributeName]];
         } else {
             [bar setBackgroundImage:nil forBarMetrics:UIBarMetricsDefault];
             bar.tintColor = classicBlue;
-            [bar setTitleTextAttributes:[NSDictionary dictionaryWithObject:
-                                         [UIColor whiteColor]
-                                         forKey:NSForegroundColorAttributeName]];
         }
+        [bar setTitleTextAttributes:titleAttrs];
     }
 
     UITabBar *bar = self.tabBar.tabBar;

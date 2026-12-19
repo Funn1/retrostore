@@ -107,8 +107,9 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    // Тема применяется при каждом запуске — отсюда она разъезжается по всему приложению
-    [RSTheme applyAppearance];
+    // ВАЖНО: applyAppearance здесь НЕ вызываем — его делает только делегат
+    // при запуске и экран настроек при переключении. Повторный вызов
+    // из каждого экрана и размазывал тему.
 
     self.view.backgroundColor = [RSTheme pageBackground];
 
@@ -117,6 +118,9 @@
     _table.dataSource = self;
     _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _table.backgroundColor = [RSTheme pageBackground];
+    _table.separatorColor = [RSTheme isModern]
+        ? [UIColor colorWithRed:0.85 green:0.86 blue:0.88 alpha:1.0]
+        : [UIColor colorWithRed:0.75 green:0.75 blue:0.75 alpha:1.0];
     [self.view addSubview:_table];
     [_table release];
 
@@ -149,9 +153,11 @@
 }
 
 - (void)themeChanged:(NSNotification *)n {
-    // Фон обновляем сразу, полный вид новой темы — после перезапуска
     self.view.backgroundColor = [RSTheme pageBackground];
     _table.backgroundColor = [RSTheme pageBackground];
+    _table.separatorColor = [RSTheme isModern]
+        ? [UIColor colorWithRed:0.85 green:0.86 blue:0.88 alpha:1.0]
+        : [UIColor colorWithRed:0.75 green:0.75 blue:0.75 alpha:1.0];
     [_table reloadData];
 }
 
@@ -290,6 +296,8 @@
     title.text = cat;
     title.textColor = [RSTheme primaryText];
 
+    // Ячейки остаются белыми в обеих темах — это норма для списков;
+    // фон вокруг таблицы задаёт pageBackground (серый iOS 6 или светлый Flat)
     cell.backgroundColor = [UIColor whiteColor];
     cell.detailTextLabel.textColor = [RSTheme secondaryText];
 

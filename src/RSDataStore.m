@@ -11,6 +11,9 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 // Локальный кэш каталога на телефоне
 #define CATALOG_DATA @"/var/mobile/Library/Caches/retrostore_catalog.json"
 
+// Сколько секунд ждём каждый источник, прежде чем переключаться на следующий
+#define RS_NET_TIMEOUT 8.0
+
 
 // --- Загрузка по URL (синхронная, вызывается только в фоне) ---
 static NSData *RSFetchURL(NSString *urlString) {
@@ -19,12 +22,24 @@ static NSData *RSFetchURL(NSString *urlString) {
         NSLog(@"RSDataStore: невалидный URL %@", urlString);
         return nil;
     }
+
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    [req setTimeoutInterval:RS_NET_TIMEOUT];
+    [req setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+
+    NSURLResponse *resp = nil;
     NSError *err = nil;
-    NSData *data = [NSData dataWithContentsOfURL:url options:0 error:&err];
+    NSData *data = [NSURLConnection sendSynchronousRequest:req returningResponse:&resp error:&err];
+
     if (!data) {
         NSLog(@"RSDataStore: запрос %@ провалился: %@", urlString, err.localizedDescription);
     } else {
-        NSLog(@"RSDataStore: запрос %@ OK, байт: %u", urlString, (unsigned)data.length);
+        NSInteger status = 0;
+        if ([resp isKindOfClass:[NSHTTPURLResponse class]]) {
+            status = [(NSHTTPURLResponse *)resp statusCode];
+        }
+        NSLog(@"RSDataStore: запрос %@ OK, байт: %u, статус: %d",
+              urlString, (unsigned)data.length, (int)status);
     }
     return data;
 }
@@ -189,11 +204,11 @@ static NSData *RSFetchURL(NSString *urlString) {
 + (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
     // Сначала кэш с прошлого запуска — мгновенный старт
     NSData *local = [NSData dataWithContentsOfFile:CATALOG_DATA];
-    if (local) {
+    if (local && local.length > 0) {
         NSError *err = nil;
         NSArray *apps = [NSJSONSerialization JSONObjectWithData:local options:0 error:&err];
         if (apps && [apps isKindOfClass:[NSArray class]]) {
-            NSLog(@"RSDataStore: показ из кэша");
+            NSLog(@"RSDataStore: показ из кэша (%u записей)", (unsigned)apps.count);
             NSArray *normalized = [self RSNormalizeApps:apps];
             [[self sharedStore] applyCatalog:normalized];
             if (completion) completion(normalized, nil);
@@ -206,6 +221,8 @@ static NSData *RSFetchURL(NSString *urlString) {
         } else {
             NSLog(@"RSDataStore: кэш битый, идём в сеть: %@", err);
         }
+    } else {
+        NSLog(@"RSDataStore: кэша нет, идём в сеть");
     }
 
     // Кэша нет — грузим с сервера
@@ -215,10 +232,10 @@ static NSData *RSFetchURL(NSString *urlString) {
 }
 
 + (void)fetchRemoteCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
-    // Порядок: сначала GitHub, потом Drive
+    // Порядок: сначала GitHub, потом uCoz
     NSData *data = RSFetchURL(CATALOG_URL);
     if (!data) {
-        NSLog(@"RSDataStore: GitHub не сработал, пробуем зеркало на Drive");
+        NSLog(@"RSDataStore: GitHub не сработал, пробуем зеркало на uCoz");
         data = RSFetchURL(CATALOG_URL_MIRROR);
     }
 
