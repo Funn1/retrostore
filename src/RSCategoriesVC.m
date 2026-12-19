@@ -3,6 +3,7 @@
 #import "RSAppListVC.h"
 #import "RSInstalled.h"
 #import "RSTheme.h"
+#import "RSThemeSettingsVC.h"
 
 @implementation RSCategoriesVC {
     UITableView *_table;
@@ -119,8 +120,7 @@
     [self.view addSubview:_table];
     [_table release];
 
-    // Кнопка настроек в шапке: до вкладки в нижней панели доберёмся отдельно,
-    // чтобы не трогать RSHomeVC и ничего там не сломать
+    // Кнопка настроек в шапке — дублирует вкладку, но мешать не будет
     self.navigationItem.rightBarButtonItem = [[[UIBarButtonItem alloc]
         initWithTitle:@"Настройки"
         style:UIBarButtonItemStyleBordered
