@@ -26,14 +26,11 @@ static NSData *RSFetchURL(NSString *urlString) {
     return data;
 }
 
-@interface RSDataStore ()
-// Приватные переменные. Тип NSMutableArray нужен только внутри.
-@private
-NSMutableArray *_featuredApps;
-NSMutableArray *_allApps;
-@end
-
-@implementation RSDataStore
+@implementation RSDataStore {
+    // Переменные прямо в @implementation — так точно скомпилируется
+    NSMutableArray *_featuredApps;
+    NSMutableArray *_allApps;
+}
 
 + (instancetype)sharedStore {
     static RSDataStore *instance = nil;
@@ -83,7 +80,7 @@ NSMutableArray *_allApps;
     }
 }
 
-#pragma mark - Геттеры (возвращают NSArray)
+#pragma mark - Геттеры
 
 - (NSArray *)featuredApps {
     return _featuredApps;
@@ -93,7 +90,7 @@ NSMutableArray *_allApps;
     return _allApps;
 }
 
-#pragma mark - Методы для категорий
+#pragma mark - Категории
 
 - (NSArray *)categoryNames {
     NSMutableSet *uniqueCategories = [NSMutableSet set];
@@ -120,7 +117,7 @@ NSMutableArray *_allApps;
     return [result autorelease];
 }
 
-#pragma mark - Нормализация данных
+#pragma mark - Нормализация
 
 + (NSArray *)RSNormalizeApps:(NSArray *)raw {
     if (!raw || ![raw isKindOfClass:[NSArray class]]) {
@@ -168,7 +165,7 @@ NSMutableArray *_allApps;
     return [res autorelease];
 }
 
-#pragma mark - Загрузка данных
+#pragma mark - Загрузка
 
 + (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
     NSData *local = [NSData dataWithContentsOfFile:CATALOG_DATA];
@@ -202,7 +199,7 @@ NSMutableArray *_allApps;
     if (data) {
         NSError *err = nil;
         NSArray *apps = [NSJSONSerialization JSONObjectWithData:data options:0 error:&err];
-        
+
         if (apps && [apps isKindOfClass:[NSArray class]]) {
             apps = [self RSNormalizeApps:apps];
 
@@ -210,7 +207,7 @@ NSMutableArray *_allApps;
             if (![[NSFileManager defaultManager] fileExistsAtPath:cachePath]) {
                 [[NSFileManager defaultManager] createDirectoryAtPath:cachePath withIntermediateDirectories:YES attributes:nil error:NULL];
             }
-            
+
             if ([data writeToFile:CATALOG_DATA atomically:YES]) {
                 NSLog(@"RSDataStore: JSON saved to cache");
             }
@@ -223,7 +220,7 @@ NSMutableArray *_allApps;
     }
 
     if (completion) {
-        NSError *failError = [NSError errorWithDomain:@"RSDataStore" code:-1 userInfo:@{NSLocalizedDescriptionKey: @"Не удалось загрузить каталог приложений"}];
+        NSError *failError = [NSError errorWithDomain:@"RSDataStore" code:-1 userInfo:[NSDictionary dictionaryWithObject:@"Не удалось загрузить каталог приложений" forKey:NSLocalizedDescriptionKey]];
         completion(nil, failError);
     }
 }
