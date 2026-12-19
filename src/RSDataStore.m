@@ -6,6 +6,9 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
 #define CATALOG_URL        @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
 #define CATALOG_URL_MIRROR @"https://cdn.jsdelivr.net/gh/Funn1/retrostore-web@main/apps.json"
 
+// Локальная копия каталога: показываем её мгновенно при запуске
+#define CATALOG_CACHE @"/var/mobile/Library/RetroStore/catalog.json"
+
 @implementation RSDataStore {
     NSArray *_apps;
 }
@@ -24,6 +27,7 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
     if (self) {
         _apps = [[NSArray array] retain];
         [self loadFallback];
+        [self loadCache];
         [self loadCatalog];
     }
     return self;
@@ -52,6 +56,22 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
               nil] retain];
 }
 
+// Мгновенный старт: каталог с прошлого запуска с диска
+- (void)loadCache {
+    NSDictionary *cache = [NSDictionary dictionaryWithContentsOfFile:@CATALOG_CACHE];
+    if (!cache) return;
+
+    NSData *data = [NSData dataWithContentsOfFile:[cache objectForKey:@"data"]];
+    if (!data) return;
+
+    NSArray *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if ([parsed isKindOfClass:[NSArray class]] && parsed.count > 0) {
+        [_apps release];
+        _apps = [parsed retain];
+    }
+}
+
+// Свежий каталог из сети + сохранение кэша на диск
 - (void)loadCatalog {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         NSData *data = [NSData dataWithContentsOfURL:[NSURL URLWithString:CATALOG_URL]];
@@ -60,6 +80,10 @@ NSString * const RSCatalogUpdatedNotification = @"RSCatalogUpdated";
         if (data) {
             NSArray *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
             if ([parsed isKindOfClass:[NSArray class]] && parsed.count > 0) {
+                // Сохраняем копию для мгновенного старта в следующий раз
+                system("mkdir -p /var/mobile/Library/RetroStore");
+                [data writeToFile:@CATALOG_CACHE atomically:YES];
+
                 dispatch_async(dispatch_get_main_queue(), ^{
                     [self->_apps release];
                     self->_apps = [parsed retain];

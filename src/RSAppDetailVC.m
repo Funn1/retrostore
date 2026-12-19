@@ -20,6 +20,70 @@ static id RSURLRequestWithURL(NSURL *url) {
     return ((id(*)(id, SEL, id))objc_msgSend)(c, @selector(requestWithURL:), url);
 }
 
+#pragma mark - Круговой прогресс (как в App Store)
+
+// Кольцо, которое заполняется по мере скачивания; проценты в центре
+@interface RSCircleProgressView : UIView {
+    CAShapeLayer *_track;
+    CAShapeLayer *_bar;
+    UILabel *_label;
+}
+- (void)setProgress:(float)p;
+@end
+
+@implementation RSCircleProgressView
+
+- (id)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        CGFloat s = frame.size.width;
+        CGRect box = CGRectMake(6, 6, s - 12, s - 12);
+
+        _track = [CAShapeLayer layer];
+        _track.path = [UIBezierPath bezierPathWithOvalInRect:box].CGPath;
+        _track.strokeColor = [[UIColor colorWithWhite:1.0 alpha:0.35] CGColor];
+        _track.fillColor = [[UIColor clearColor] CGColor];
+        _track.lineWidth = 5.0;
+        [self.layer addSublayer:_track];
+
+        _bar = [CAShapeLayer layer];
+        _bar.path = _track.path;
+        _bar.strokeColor = [[UIColor whiteColor] CGColor];
+        _bar.fillColor = [[UIColor clearColor] CGColor];
+        _bar.lineWidth = 5.0;
+        _bar.lineCap = kCALineCapRound;
+        _bar.strokeStart = 0.0;
+        _bar.strokeEnd = 0.0;
+        // начинаем заполнение сверху, как в App Store
+        _bar.transform = CATransform3DMakeRotation(-M_PI / 2, 0, 0, 1);
+        [self.layer addSublayer:_bar];
+
+        _label = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, s, s)];
+        _label.textAlignment = NSTextAlignmentCenter;
+        _label.textColor = [UIColor whiteColor];
+        _label.font = [UIFont boldSystemFontOfSize:19];
+        _label.backgroundColor = [UIColor clearColor];
+        _label.text = @"0%";
+        [self addSubview:_label];
+        [_label release];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [_label release];
+    [super dealloc];
+}
+
+- (void)setProgress:(float)p {
+    if (p < 0) p = 0;
+    if (p > 1) p = 1;
+    _bar.strokeEnd = p;
+    _label.text = [NSString stringWithFormat:@"%.0f%%", p * 100.0];
+}
+
+@end
+
 #pragma mark - Полноэкранный просмотр скриншота
 
 @interface RSShotViewerVC : UIViewController {
@@ -81,8 +145,8 @@ static id RSURLRequestWithURL(NSURL *url) {
 @implementation RSAppDetailVC {
     NSDictionary *_app;
     NSArray *_shots;
-    UIAlertView *_progressAlert;
-    UIProgressView *_progressBar;
+    UIView *_dlOverlay;          // затемнение с кружком скачивания
+    RSCircleProgressView *_dlCircle;
     UIAlertView *_installAlert;
     long long _dlExpected;
     long long _dlReceived;
@@ -105,7 +169,7 @@ static id RSURLRequestWithURL(NSURL *url) {
     [self cancelConnection];
     [_app release];
     [_shots release];
-    [_progressAlert release];
+    [_dlOverlay release];
     [_installAlert release];
     [_dlFile release];
     [_dlPath release];
@@ -179,9 +243,10 @@ static id RSURLRequestWithURL(NSURL *url) {
     [self.view addSubview:cat];
     [cat release];
 
+    // Кнопка: компактнее прежней — текст 13pt вместо 16pt
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeRoundedRect];
-    btn.frame = CGRectMake(114, 118, 160, 42);
-    btn.titleLabel.font = [UIFont boldSystemFontOfSize:16];
+    btn.frame = CGRectMake(114, 116, 150, 34);
+    btn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
     [btn setTitle:@"СКАЧАТЬ" forState:UIControlStateNormal];
     [btn addTarget:self action:@selector(downloadTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:btn];
@@ -192,7 +257,7 @@ static id RSURLRequestWithURL(NSURL *url) {
         BOOL actual = RSVersionsSame(instVer, [_app objectForKey:@"version"]);
         [btn setTitle:(actual ? @"УСТАНОВЛЕНО" : @"ОБНОВИТЬ") forState:UIControlStateNormal];
 
-        UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(114, 166, w - 134, 18)];
+        UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(114, 156, w - 134, 18)];
         st.font = [UIFont systemFontOfSize:12];
         st.backgroundColor = [UIColor clearColor];
         st.text = actual
@@ -364,7 +429,48 @@ static id RSURLRequestWithURL(NSURL *url) {
     return s;
 }
 
-#pragma mark - Скачивание пакета (поток сразу на диск, без копии в памяти)
+#pragma mark - Скачивание пакета (кружок как в App Store, потом автоустановка)
+
+- (void)showDownloadOverlay {
+    if (_dlOverlay) return;
+
+    UIView *ov = [[UIView alloc] initWithFrame:self.view.bounds];
+    ov.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    ov.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+    ov.userInteractionEnabled = YES; // перекрывает кнопку, чтобы не нажали повторно
+
+    RSCircleProgressView *circle = [[RSCircleProgressView alloc] initWithFrame:CGRectMake(0, 0, 92, 92)];
+    circle.center = CGPointMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2 - 20);
+    circle.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                              UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    [ov addSubview:circle];
+    [circle release];
+
+    UILabel *cap = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 280, 20)];
+    cap.text = @"Скачивание…";
+    cap.textAlignment = NSTextAlignmentCenter;
+    cap.font = [UIFont systemFontOfSize:14];
+    cap.textColor = [UIColor whiteColor];
+    cap.backgroundColor = [UIColor clearColor];
+    cap.center = CGPointMake(self.view.bounds.size.width / 2, circle.center.y + 66);
+    cap.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                           UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    [ov addSubview:cap];
+    [cap release];
+
+    [self.view addSubview:ov];
+
+    _dlOverlay = ov;
+    _dlCircle = circle;
+}
+
+- (void)removeDownloadOverlay {
+    if (!_dlOverlay) return;
+    [_dlOverlay removeFromSuperview];
+    [_dlOverlay release];
+    _dlOverlay = nil;
+    _dlCircle = nil;
+}
 
 - (void)downloadTapped {
     NSString *urlString = [_app objectForKey:@"url"];
@@ -426,32 +532,10 @@ static id RSURLRequestWithURL(NSURL *url) {
     _dlExpected = 0;
     _dlReceived = 0;
 
+    // Кружок вместо полосы — как в App Store
+    [self showDownloadOverlay];
+
     NSURL *url = [NSURL URLWithString:urlString];
-
-    UIAlertView *progress = [[UIAlertView alloc] initWithTitle:@"Скачивание…"
-                                                       message:@"Подготовка…"
-                                                      delegate:nil
-                                             cancelButtonTitle:nil
-                                             otherButtonTitles:nil];
-    [progress show];
-
-    UIActivityIndicatorView *spin = [[UIActivityIndicatorView alloc]
-        initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
-    spin.frame = CGRectMake((progress.bounds.size.width - 37) / 2, 52, 37, 37);
-    [spin startAnimating];
-    [progress addSubview:spin];
-    [spin release];
-
-    UIProgressView *bar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleBar];
-    bar.frame = CGRectMake(20, 102, progress.bounds.size.width - 40, 8);
-    bar.progress = 0.0;
-    [progress addSubview:bar];
-    _progressBar = bar;
-    [bar release];
-
-    _progressAlert = progress;
-    [progress release];
-
     [self startDownloadWithURL:url];
 }
 
@@ -503,10 +587,10 @@ static id RSURLRequestWithURL(NSURL *url) {
             if (_dlReceived > 0) {
                 [self finishDownload];
             } else {
-                [self closeDownloadUI];
+                [self removeDownloadOverlay];
                 [self showDelayedAlertWithTitle:@"Ошибка"
                                          message:@"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова."
-                                       canInstall:NO];
+                                        buttons:nil];
             }
         });
     });
@@ -531,14 +615,14 @@ static id RSURLRequestWithURL(NSURL *url) {
 }
 
 - (void)updateProgressUI {
-    if (!_progressAlert) return;
+    if (!_dlCircle) return;
     if (_dlExpected > 0) {
         float p = (float)_dlReceived / (float)_dlExpected;
         if (p > 1.0) p = 1.0;
-        _progressBar.progress = p;
-        _progressAlert.message = [NSString stringWithFormat:@"%.0f %%", p * 100.0];
+        [_dlCircle setProgress:p];
     } else {
-        _progressAlert.message = [NSString stringWithFormat:@"%.1f МБ", _dlReceived / 1048576.0];
+        // Размер сервер не сообщил — кружок идёт по кругу, в центре показываем МБ
+        _dlCircle->_label.text = [NSString stringWithFormat:@"%.0f МБ", _dlReceived / 1048576.0];
     }
 }
 
@@ -547,19 +631,10 @@ static id RSURLRequestWithURL(NSURL *url) {
 }
 
 - (void)connection:(id)conn didFailWithError:(NSError *)err {
-    [self closeDownloadUI];
+    [self removeDownloadOverlay];
     [self showDelayedAlertWithTitle:@"Ошибка"
-                            message:@"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова."
-                          canInstall:NO];
-}
-
-- (void)closeDownloadUI {
-    if (_dlFile) { [_dlFile closeFile]; [_dlFile release]; _dlFile = nil; }
-    [_progressAlert dismissWithClickedButtonIndex:0 animated:YES];
-    [_progressAlert release];
-    _progressAlert = nil;
-    _progressBar = nil;
-    [self cancelConnection];
+                             message:@"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова."
+                             buttons:nil];
 }
 
 - (void)finishDownload {
@@ -583,47 +658,40 @@ static id RSURLRequestWithURL(NSURL *url) {
         }
     }
 
-    BOOL canInstall = NO;
-    NSString *title, *message;
-
     if (looksOK) {
-        canInstall = YES;
-        title = @"Файл скачан";
-        message = [NSString stringWithFormat:@"%@ · %.1f МБ\nУстановить сейчас?",
-                   [_dlPath lastPathComponent], sz / 1048576.0];
+        // Кружок долетел до конца — установка начинается сама
+        [self removeDownloadOverlay];
+        [self installPackage];
     } else if (sz > 0) {
-        title = @"Ошибка";
-        message = @"Сервер вернул не файл, а страницу.\nПроверьте ссылку в apps.json.";
+        [self removeDownloadOverlay];
+        [self showDelayedAlertWithTitle:@"Ошибка"
+                                 message:@"Сервер вернул не файл, а страницу.\nПроверьте ссылку в apps.json."
+                                 buttons:nil];
     } else {
-        title = @"Ошибка";
-        message = @"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова.";
+        [self removeDownloadOverlay];
+        [self showDelayedAlertWithTitle:@"Ошибка"
+                                 message:@"Не удалось скачать файл.\nПроверьте интернет и попробуйте снова."
+                                 buttons:nil];
     }
-
-    [self closeDownloadUI];
-    [self showDelayedAlertWithTitle:title message:message canInstall:canInstall];
 }
 
+// Показ результата; buttons: nil — «Ок», иначе массив кнопок с делегатом self
 - (void)showDelayedAlertWithTitle:(NSString *)title
                            message:(NSString *)message
-                        canInstall:(BOOL)canInstall {
-    // Результат показываем чуть позже, чтобы алерты не наехали друг на друга
+                           buttons:(NSArray *)buttons {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.4 * NSEC_PER_SEC),
                    dispatch_get_main_queue(), ^{
-        UIAlertView *done;
-        if (canInstall) {
-            done = [[UIAlertView alloc] initWithTitle:title
-                                              message:message
-                                             delegate:self
-                                    cancelButtonTitle:@"Отмена"
-                                    otherButtonTitles:@"Установить", nil];
-        } else {
-            done = [[UIAlertView alloc] initWithTitle:title
-                                              message:message
-                                             delegate:nil
-                                    cancelButtonTitle:@"Ок"
-                                    otherButtonTitles:nil];
+        UIAlertView *done = [[UIAlertView alloc] initWithTitle:title
+                                                       message:message
+                                                      delegate:(buttons ? self : nil)
+                                             cancelButtonTitle:(buttons ? [buttons objectAtIndex:0] : @"Ок")
+                                             otherButtonTitles:nil];
+        if (buttons.count > 1) {
+            for (int i = 1; i < (int)buttons.count; i++) {
+                [done addButtonWithTitle:[buttons objectAtIndex:i]];
+            }
+            done.tag = 1;
         }
-        done.tag = 0;
         [done show];
         [done release];
     });
@@ -632,10 +700,7 @@ static id RSURLRequestWithURL(NSURL *url) {
 #pragma mark - Установка скачанного пакета
 
 - (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
-    if (alertView.tag == 0) {
-        // Диалог «Установить / Отмена»
-        if (buttonIndex == 1) [self installPackage];
-    } else if (alertView.tag == 1) {
+    if (alertView.tag == 1) {
         // Диалог «Перезагрузить / Позже»
         if (buttonIndex == 0) {
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -648,13 +713,7 @@ static id RSURLRequestWithURL(NSURL *url) {
 - (void)installPackage {
     NSString *path = _dlPath;
     if (!path || ![[NSFileManager defaultManager] fileExistsAtPath:path]) {
-        UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Ошибка"
-                                                    message:@"Скачанный файл не найден."
-                                                   delegate:nil
-                                          cancelButtonTitle:@"Ок"
-                                          otherButtonTitles:nil];
-        [a show];
-        [a release];
+        [self showDelayedAlertWithTitle:@"Ошибка" message:@"Скачанный файл не найден." buttons:nil];
         return;
     }
 
@@ -672,23 +731,15 @@ static id RSURLRequestWithURL(NSURL *url) {
             if ([fm fileExistsAtPath:inner]) {
                 helper = inner;
             } else {
-                UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Хелпер не найден"
-                                message:@"Внутри папки RetroHelper нет бинарника — установите последнюю версию RetroStore (deb)."
-                               delegate:nil
-                      cancelButtonTitle:@"Ок"
-                      otherButtonTitles:nil];
-                [a show];
-                [a release];
+                [self showDelayedAlertWithTitle:@"Хелпер не найден"
+                        message:@"Внутри папки RetroHelper нет бинарника — установите последнюю версию RetroStore (deb)."
+                        buttons:nil];
                 return;
             }
         } else if (![fm fileExistsAtPath:helper]) {
-            UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Хелпер не найден"
-                            message:@"Не найден RetroHelper — установите последнюю версию RetroStore (deb)."
-                           delegate:nil
-                  cancelButtonTitle:@"Ок"
-                  otherButtonTitles:nil];
-            [a show];
-            [a release];
+            [self showDelayedAlertWithTitle:@"Хелпер не найден"
+                    message:@"Не найден RetroHelper — установите последнюю версию RetroStore (deb)."
+                    buttons:nil];
             return;
         }
 
@@ -702,17 +753,13 @@ static id RSURLRequestWithURL(NSURL *url) {
         RSLogLine([NSString stringWithFormat:@"установка: %@ хелпером %@, id=%@, ver=%@", path, helper, ident, ver]);
         cmd = [NSString stringWithFormat:@"%@ '%@' '%@' '%@'", helper, path, ident, ver];
     } else {
-        UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Неизвестный формат"
-                                                    message:@"RetroStore умеет устанавливать файлы .deb и .ipa."
-                                                   delegate:nil
-                                          cancelButtonTitle:@"Ок"
-                                          otherButtonTitles:nil];
-        [a show];
-        [a release];
+        [self showDelayedAlertWithTitle:@"Неизвестный формат"
+                                message:@"RetroStore умеет устанавливать файлы .deb и .ipa."
+                                buttons:nil];
         return;
     }
 
-    // Диалог «Установка…»
+    // Диалог «Установка…» со спиннером
     UIAlertView *inst = [[UIAlertView alloc] initWithTitle:@"Установка…"
                                                    message:@"Это может занять минуту"
                                                   delegate:nil
@@ -738,14 +785,9 @@ static id RSURLRequestWithURL(NSURL *url) {
             _installAlert = nil;
 
             if (rc == 0) {
-                UIAlertView *ok = [[UIAlertView alloc] initWithTitle:@"Установлено!"
-                    message:@"Перезагрузить устройство сейчас?"
-                   delegate:self
-          cancelButtonTitle:@"Перезагрузить"
-          otherButtonTitles:@"Позже", nil];
-                ok.tag = 1;
-                [ok show];
-                [ok release];
+                [self showDelayedAlertWithTitle:@"Установлено!"
+                                         message:@"Перезагрузить устройство сейчас?"
+                                         buttons:[NSArray arrayWithObjects:@"Перезагрузить", @"Позже", nil]];
             } else {
                 // Читаем настоящий вывод хелпера из лога
                 NSString *log = [NSString stringWithContentsOfFile:
@@ -755,14 +797,10 @@ static id RSURLRequestWithURL(NSURL *url) {
                 if (log.length > 300) {
                     tail = [log substringFromIndex:log.length - 300];
                 }
-                UIAlertView *bad = [[UIAlertView alloc] initWithTitle:@"Установка не удалась"
-                    message:[NSString stringWithFormat:@"Код: %d\nФайл: %@\n\n%@", rc, path,
-                             (tail && tail.length > 0) ? tail : @"Лог хелпера пуст"]
-                   delegate:nil
-          cancelButtonTitle:@"Ок"
-          otherButtonTitles:nil];
-                [bad show];
-                [bad release];
+                [self showDelayedAlertWithTitle:@"Установка не удалась"
+                        message:[NSString stringWithFormat:@"Код: %d\nФайл: %@\n\n%@", rc, path,
+                                 (tail && tail.length > 0) ? tail : @"Лог хелпера пуст"]
+                        buttons:nil];
             }
         });
     });
