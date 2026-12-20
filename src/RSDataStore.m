@@ -3,12 +3,10 @@
 //  RetroStore
 //
 //  Источники каталога (от свежего к гарантированному):
-//    1. GitFlic      (основной)
-//    2. GitHub raw   (запасной)
-//    3. Google Drive (третья копия)
-//    4. Кэш на диске (последняя удачная загрузка)
-//    5. Бандл        (вшитая копия apps.json — есть всегда)
-//  Приложение никогда не остаётся без каталога.
+//    1. GitHub raw    (единственный сетевой источник)
+//    2. Dev-файл      /var/mobile/Documents/retrostore/apps.json (если есть)
+//    3. Кэш на диске  (последняя удачная загрузка)
+//    4. Бандл         (вшитая копия apps.json — есть всегда)
 //
 
 #import "RSDataStore.h"
@@ -16,19 +14,14 @@
 // ---------------------------------------------------------- Константы URL ---
 
 #define CATALOG_URL \
-    @"https://gitflic.ru/project/funn/retrostore-web/blob/raw?file=apps.json&branch=main"
-
-#define FALLBACK_CATALOG_URL \
     @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
-
-// Google Drive — третья копия каталога
-#define DRIVE_CATALOG_URL \
-    @"https://drive.google.com/uc?export=download&confirm=t&id=11nO6zHnFh7sOt-JNoIFYiMmVsBhXReNu"
 
 #define ASSETS_BASE @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/"
 
 #define PLACEHOLDER_URL \
-    @"https://gitflic.ru/project/funn/retrostore-web/blob/raw?file=icons/placeholder.png&branch=main&inline=true"
+    @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/icons/placeholder.png"
+
+#define DEV_CATALOG_PATH @"/var/mobile/Documents/retrostore/apps.json"
 
 #define CATALOG_DATA @"/var/mobile/Library/Caches/retrostore_catalog.json"
 
@@ -45,6 +38,8 @@
 - (NSMutableArray *)normalizeApps:(NSArray *)apps;
 - (NSString *)normalizedAssetURL:(NSString *)link;
 
+- (NSData *)fetchData:(NSString *)urlString sourceName:(NSString *)name;
+
 - (void)trySources:(NSArray *)sources
              index:(NSUInteger)index
         completion:(void (^)(NSArray *apps, NSString *message))completion;
@@ -53,6 +48,7 @@
 - (BOOL)saveCache:(NSData *)data;
 - (NSMutableArray *)loadCache;
 - (NSMutableArray *)loadBundledCatalog;
+- (NSMutableArray *)loadDevCatalog;
 - (NSMutableArray *)loadLocalCatalog;
 - (void)postCatalogUpdated;
 
@@ -223,6 +219,22 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     return ok;
 }
 
+- (NSMutableArray *)parseArrayData:(NSData *)data tag:(NSString *)tag {
+    if (!data || data.length == 0) return nil;
+
+    NSError *err = nil;
+    id obj = [NSJSONSerialization JSONObjectWithData:data
+                                             options:NSJSONReadingMutableContainers
+                                               error:&err];
+    if ([obj isKindOfClass:[NSArray class]] && [obj count] > 0) {
+        NSLog(@"[RSDataStore] %@: разобрано %lu записей",
+              tag, (unsigned long)[obj count]);
+        return [NSMutableArray arrayWithArray:(NSArray *)obj];
+    }
+    NSLog(@"[RSDataStore] %@: JSON не разобран: %@", tag, err);
+    return nil;
+}
+
 - (NSMutableArray *)loadBundledCatalog {
     NSString *path = [[NSBundle mainBundle] pathForResource:@"apps" ofType:@"json"];
     if (!path) {
@@ -230,42 +242,33 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
         return nil;
     }
     NSData *data = [NSData dataWithContentsOfFile:path];
-    if (!data) return nil;
-
-    NSError *err = nil;
-    id obj = [NSJSONSerialization JSONObjectWithData:data
-                                             options:NSJSONReadingMutableContainers
-                                               error:&err];
-    if ([obj isKindOfClass:[NSArray class]]) {
-        NSLog(@"[RSDataStore] прочитан бандл-каталог: %lu записей",
-              (unsigned long)[obj count]);
-        return [NSMutableArray arrayWithArray:(NSArray *)obj];
-    }
-    NSLog(@"[RSDataStore] бандл-JSON не разобран: %@", err);
-    return nil;
+    return [self parseArrayData:data tag:@"бандл-каталог"];
 }
 
 - (NSMutableArray *)loadCache {
     NSData *data = [NSData dataWithContentsOfFile:[self cachePath]];
     if (!data) return nil;
-
-    NSError *err = nil;
-    id obj = [NSJSONSerialization JSONObjectWithData:data
-                                             options:NSJSONReadingMutableContainers
-                                               error:&err];
-    if ([obj isKindOfClass:[NSArray class]]) {
-        NSLog(@"[RSDataStore] прочитан кэш: %lu записей",
-              (unsigned long)[obj count]);
-        return [NSMutableArray arrayWithArray:(NSArray *)obj];
-    }
-    NSLog(@"[RSDataStore] кэш повреждён: %@", err);
-    return nil;
+    return [self parseArrayData:data tag:@"кэш"];
 }
 
-// Кэш, затем бандл
+// Dev-файл: кладёшь apps.json в /var/mobile/Documents/retrostore/ —
+// приложение берёт его в приоритете над кэшем. Правки каталога
+// тестируются без пересборки и без push.
+- (NSMutableArray *)loadDevCatalog {
+    if (![[NSFileManager defaultManager] fileExistsAtPath:DEV_CATALOG_PATH]) return nil;
+    NSData *data = [NSData dataWithContentsOfFile:DEV_CATALOG_PATH];
+    if (!data) return nil;
+    return [self parseArrayData:data tag:@"dev-файл"];
+}
+
+// Dev-файл → кэш → бандл
 - (NSMutableArray *)loadLocalCatalog {
+    NSMutableArray *dev = [self loadDevCatalog];
+    if (dev.count > 0) return dev;
+
     NSMutableArray *cached = [self loadCache];
     if (cached.count > 0) return cached;
+
     return [self loadBundledCatalog];
 }
 
@@ -277,21 +280,70 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
                       object:nil];
 }
 
+#pragma mark - Сетевая загрузка: два метода на пробу
+
+// Скачивает данные двумя способами. Первый — sendSynchronousRequest.
+// Если он вернул nil БЕЗ ошибки (наблюдали на практике) — второй шанс
+// через dataWithContentsOfURL, у него другой внутренний путь в CFNetwork.
+- (NSData *)fetchData:(NSString *)urlString sourceName:(NSString *)name {
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) {
+        NSLog(@"[RSDataStore] %@: невалидный URL %@", name, urlString);
+        return nil;
+    }
+
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    [req setHTTPMethod:@"GET"];
+    [req setTimeoutInterval:REQUEST_TIMEOUT];
+    [req setValue:@"RetroStore/1.0 (iOS 6)" forHTTPHeaderField:@"User-Agent"];
+
+    // Попытка 1: классический синхронный запрос
+    NSHTTPURLResponse *resp = nil;
+    NSError *err = nil;
+    NSData *data = [NSURLConnection sendSynchronousRequest:req
+                                         returningResponse:&resp
+                                                    error:&err];
+
+    if (data && resp && resp.statusCode == 200) {
+        NSLog(@"[RSDataStore] %@: ОК статус %ld, байт %lu",
+              name, (long)resp.statusCode, (unsigned long)data.length);
+        return data;
+    }
+
+    NSLog(@"[RSDataStore] %@: попытка 1 не удалась — статус %@, байт %lu, ошибка %@ (%ld)",
+          name,
+          resp ? [NSString stringWithFormat:@"%ld", (long)resp.statusCode] : @"нет",
+          data ? (unsigned long)data.length : 0UL,
+          err ? err.domain : @"-",
+          err ? (long)err.code : 0L);
+
+    // Попытка 2: резервный путь — важно при err==nil && data==nil
+    NSData *data2 = [NSData dataWithContentsOfURL:url];
+    if (data2 && data2.length > 0) {
+        NSLog(@"[RSDataStore] %@: попытка 2 (dataWithContentsOfURL) ОК, байт %lu",
+              name, (unsigned long)data2.length);
+        return data2;
+    }
+
+    NSLog(@"[RSDataStore] %@: попытка 2 тоже не удалась", name);
+    return nil;
+}
+
 #pragma mark - Загрузка каталога: цепочка источников
 
 - (void)fetchCatalogInternal:(void (^)(NSArray *, NSString *))completion {
-    NSArray *sources = @[ CATALOG_URL, FALLBACK_CATALOG_URL, DRIVE_CATALOG_URL ];
+    NSArray *sources = @[ CATALOG_URL ];
     [self trySources:sources index:0 completion:completion];
 }
 
-// Перебирает источники по порядку. На успех — отдаёт каталог и кэширует.
-// Когда все источники исчерпаны — берёт кэш, затем бандл.
+// Перебирает источники. На успех — отдаёт каталог и кэширует.
+// Когда сеть исчерпана — dev-файл, кэш, бандл.
 // Completion вызывается ровно один раз.
 - (void)trySources:(NSArray *)sources
              index:(NSUInteger)index
         completion:(void (^)(NSArray *, NSString *))completion {
 
-    // Все сетевые источники исчерпаны — локальные
+    // Сетевые источники исчерпаны — локальные
     if (index >= sources.count) {
         NSLog(@"[RSDataStore] сетевые источники исчерпаны — беру локальные");
         NSMutableArray *local = [self loadLocalCatalog];
@@ -309,58 +361,25 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     }
 
     NSString *urlString = [sources objectAtIndex:index];
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) {
-        NSLog(@"[RSDataStore] невалидный URL: %@", urlString);
-        [self trySources:sources index:index + 1 completion:completion];
-        return;
-    }
-
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
-    [req setHTTPMethod:@"GET"];
-    [req setTimeoutInterval:REQUEST_TIMEOUT];
-    [req setValue:@"RetroStore/1.0 (iOS 6)" forHTTPHeaderField:@"User-Agent"];
-
-    NSString *sourceName = @"?"; // для лога
-    if ([urlString rangeOfString:@"gitflic.ru"].location != NSNotFound) sourceName = @"GitFlic";
-    else if ([urlString rangeOfString:@"github"].location != NSNotFound) sourceName = @"GitHub";
-    else if ([urlString rangeOfString:@"google"].location != NSNotFound) sourceName = @"Google Drive";
+    NSString *sourceName = @"GitHub";
 
     NSLog(@"[RSDataStore] запрос [%lu/%lu] %@: %@",
           (unsigned long)(index + 1), (unsigned long)sources.count,
           sourceName, urlString);
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSHTTPURLResponse *resp = nil;
-        NSError *err = nil;
-        NSData *data = [NSURLConnection sendSynchronousRequest:req
-                                             returningResponse:&resp
-                                                        error:&err];
+        NSData *data = [self fetchData:urlString sourceName:sourceName];
 
-        if (err || !data) {
-            NSLog(@"[RSDataStore] %@: ошибка запроса: %@ (домен %@, код %ld)",
-                  sourceName,
-                  err.localizedDescription ?: @"нет данных",
-                  err.domain ?: @"-", (long)err.code);
+        if (!data) {
             [self trySources:sources index:index + 1 completion:completion];
             return;
         }
 
-        NSInteger status = [resp statusCode];
-        NSLog(@"[RSDataStore] %@: статус %ld, байт: %lu",
-              sourceName, (long)status, (unsigned long)data.length);
-
-        if (status != 200) {
-            [self trySources:sources index:index + 1 completion:completion];
-            return;
-        }
-
-        NSError *jsonErr = nil;
         id obj = [NSJSONSerialization JSONObjectWithData:data
                                                  options:NSJSONReadingMutableContainers
-                                                   error:&jsonErr];
+                                                   error:nil];
         if (!obj || ![obj isKindOfClass:[NSArray class]]) {
-            NSLog(@"[RSDataStore] %@: JSON не разобран: %@", sourceName, jsonErr);
+            NSLog(@"[RSDataStore] %@: ответ не json (возможно, HTML-страница)", sourceName);
             [self trySources:sources index:index + 1 completion:completion];
             return;
         }
