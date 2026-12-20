@@ -3,13 +3,14 @@
 
 NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
-// ОСНОВНОЙ источник — GitHub
-// Запасной — GitHub (сработает на Mac-сборке, на устройстве всегда мёртв)
-#define CATALOG_URL_GITHUB @"https://github.com/Funn1/retrostore-web/blob/main/apps.json"
+// Основной и единственный источник — GitHub raw
+#define CATALOG_URL @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
+// База для относительных путей иконок и скриншотов
+#define ASSETS_BASE @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/"
 // Локальный кэш каталога на телефоне
 #define CATALOG_DATA @"/var/mobile/Library/Caches/retrostore_catalog.json"
 
-// Сколько секунд ждём каждый источник, прежде чем переключаться на следующий
+// Сколько секунд ждём сервер, прежде чем признать обрыв
 #define RS_NET_TIMEOUT 8.0
 
 
@@ -187,22 +188,21 @@ static NSData *RSFetchURL(NSString *urlString) {
         if (!size || size.length == 0) size = @"54 МБ";
         [app setObject:size forKey:@"size"];
 
-        // Относительные пути картинок ведём на uCoz (HTTP): GitHub на iOS 6
-        // недоступен из-за TLS. Полные ссылки оставляем как есть — их
-        // RSImageForIcon сам перезеркалит на uCoz при неудаче.
+        // Относительные пути картинок ведём на GitHub raw (ASSETS_BASE).
+        // Полные ссылки оставляем как есть.
         NSString *icon = [app objectForKey:@"icon"];
         if (icon && icon.length > 0) {
             if (![icon hasPrefix:@"http"]) {
                 if ([icon hasPrefix:@"/"]) icon = [icon substringFromIndex:1];
-                icon = [@"http://funn-rom.my1.ru/" stringByAppendingString:icon];
+                icon = [ASSETS_BASE stringByAppendingString:icon];
             }
             [app setObject:icon forKey:@"icon"];
         } else {
-            [app setObject:@"http://funn-rom.my1.ru/placeholder.png" forKey:@"icon"];
+            [app setObject:[ASSETS_BASE stringByAppendingString:@"icons/placeholder.png"] forKey:@"icon"];
         }
 
         // Скриншоты — та же история, что с иконкой: относительные пути
-        // приводим к uCoz, иначе на устройстве они не загрузятся
+        // приводим к ASSETS_BASE
         NSArray *shots = [app objectForKey:@"screenshots"];
         if ([shots isKindOfClass:[NSArray class]] && shots.count > 0) {
             NSMutableArray *fixed = [NSMutableArray array];
@@ -210,7 +210,7 @@ static NSData *RSFetchURL(NSString *urlString) {
                 if (![s isKindOfClass:[NSString class]] || s.length == 0) continue;
                 if (![s hasPrefix:@"http"]) {
                     NSString *t = [s hasPrefix:@"/"] ? [s substringFromIndex:1] : s;
-                    s = [@"http://funn-rom.my1.ru/" stringByAppendingString:t];
+                    s = [ASSETS_BASE stringByAppendingString:t];
                 }
                 [fixed addObject:s];
             }
@@ -261,14 +261,7 @@ static NSData *RSFetchURL(NSString *urlString) {
 }
 
 + (void)fetchRemoteCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
-    // Порядок: сначала uCoz (HTTP — единственное, что открывается на iOS 6),
-    // потом GitHub (для Mac-сборки)
     NSData *data = RSFetchURL(CATALOG_URL);
-    if (!data) {
-        NSLog(@"RSDataStore: uCoz не сработал, пробуем GitHub");
-        RSLogLine(@"RSDataStore: uCoz не сработал, пробуем GitHub");
-        data = RSFetchURL(CATALOG_URL_GITHUB);
-    }
 
     if (data) {
         // Показываем начало ответа — сразу видно, JSON это или HTML-страница
@@ -293,7 +286,7 @@ static NSData *RSFetchURL(NSString *urlString) {
             });
             return;
         } else {
-            NSLog(@"RSDataStore: JSON не разобрался: %@ (скорее всего, сервер отдал HTML)", err);
+            NSLog(@"RSDataStore: JSON не разобрался: %@ (сервер отдал HTML?)", err);
             RSLogLine([NSString stringWithFormat:@"RSDataStore: JSON не разобрался: %@ (сервер отдал HTML?)", err]);
         }
     }
