@@ -3,13 +3,9 @@
 //  RetroStore
 //
 //  Источники каталога:
-//    1. GitFlic  (основной)  — доступен из России
-//    2. GitHub raw (запасной) — используется, если GitFlic не ответил
-//  При успехе каталог кэшируется на диск; при провале обоих источников
-//  показывается кэш (офлайн-режим).
-//  Ассеты (иконки, скриншоты) приходят из apps.json ПОЛНЫМИ ссылками
-//  (fixlinks.py разворачивает их на GitFlic raw). Относительные пути
-//  на всякий случай достраиваются на GitHub raw.
+//    1. GitFlic  (основной)   — доступен из России
+//    2. GitHub raw (запасной) — если GitFlic не ответил
+//  Каталог кэшируется; при полном провале показывается кэш.
 //
 
 #import "RSDataStore.h"
@@ -20,28 +16,52 @@
 #define CATALOG_URL \
     @"https://gitflic.ru/project/funn/retrostore-web/blob/raw?file=apps.json&branch=main"
 
-// Запасной источник: GitHub raw (обычный путь — остался про запас)
+// Запасной источник: GitHub raw
 #define FALLBACK_CATALOG_URL \
     @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
 
 // База для достройки относительных путей (иконки/скриншоты без http)
 #define ASSETS_BASE @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/"
 
-// Плейсхолдер иконки — полной ссылкой, чтобы сразу грузился картинкой
+// Плейсхолдер иконки — полной ссылкой
 #define PLACEHOLDER_URL \
     @"https://gitflic.ru/project/funn/retrostore-web/blob/raw?file=icons/placeholder.png&branch=main&inline=true"
 
 // Кэш каталога на телефоне
 #define CATALOG_DATA @"/var/mobile/Library/Caches/retrostore_catalog.json"
 
-// Таймаут запроса, сек (запасной источник ждём столько же)
 #define REQUEST_TIMEOUT 20.0
+
+#define RS_ERR_DOMAIN @"RetroStore"
+
+// ------------------------------------------------- Расширение класса (ivars) ---
+
+@interface RSDataStore ()
+{
+    NSMutableArray *_apps;
+    NSMutableArray *_featuredApps;
+}
+
+- (void)normalizeApps:(NSMutableArray *)apps;
+- (NSString *)normalizedAssetURL:(NSString *)link;
+
+- (void)fetchCatalogInternal:(void (^)(NSMutableArray *apps, NSString *message))completion;
+- (void)fetchFromURL:(NSString *)urlString
+          isFallback:(BOOL)isFallback
+          completion:(void (^)(NSMutableArray *apps, NSString *message))completion;
+- (void)handleFetchFailureWithFallback:(BOOL)isFallback
+                            completion:(void (^)(NSMutableArray *apps, NSString *message))completion;
+- (void)completeWithCache:(void (^)(NSMutableArray *apps, NSString *message))completion;
+
+- (NSString *)cachePath;
+- (BOOL)saveCache:(NSData *)data;
+- (NSMutableArray *)loadCache;
+
+@end
 
 // ------------------------------------------------------------ Реализация ---
 
 @implementation RSDataStore
-
-@synthesize apps = _apps;
 
 + (RSDataStore *)sharedStore {
     static RSDataStore *store = nil;
@@ -56,15 +76,71 @@
     self = [super init];
     if (self) {
         _apps = [[NSMutableArray alloc] init];
+        _featuredApps = [[NSMutableArray alloc] init];
     }
     return self;
 }
 
+#pragma mark - Публичный API (по RSDataStore.h)
+
++ (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
+    [[RSDataStore sharedStore] fetchCatalogInternal:^(NSMutableArray *loaded, NSString *message) {
+        if (loaded) {
+            completion(loaded, nil);
+        } else {
+            NSError *err = [NSError errorWithDomain:RS_ERR_DOMAIN code:1001
+                          userInfo:[NSDictionary dictionaryWithObject:
+                              (message ?: @"Не удалось загрузить каталог")
+                              forKey:NSLocalizedDescriptionKey]];
+            completion(nil, err);
+        }
+    }];
+}
+
+- (NSArray *)allApps {
+    return [NSArray arrayWithArray:_apps];
+}
+
+- (void)setAllApps:(NSArray *)apps {
+    _apps = apps ? [NSMutableArray arrayWithArray:apps] : [[NSMutableArray alloc] init];
+}
+
+- (NSArray *)featuredApps {
+    return [NSArray arrayWithArray:_featuredApps];
+}
+
+- (void)setFeaturedApps:(NSArray *)apps {
+    _featuredApps = apps ? [NSMutableArray arrayWithArray:apps] : [[NSMutableArray alloc] init];
+}
+
+- (NSArray *)categoryNames {
+    // Уникальные категории из каталога, в порядке появления
+    NSMutableArray *names = [NSMutableArray array];
+    for (NSDictionary *app in _apps) {
+        NSString *cat = [app objectForKey:@"category"];
+        if (cat && cat.length > 0 && ![names containsObject:cat]) {
+            [names addObject:cat];
+        }
+    }
+    return names;
+}
+
+- (NSArray *)appsForCategory:(NSString *)category {
+    if (!category || category.length == 0) {
+        return [NSArray arrayWithArray:_apps];
+    }
+    NSMutableArray *result = [NSMutableArray array];
+    for (NSDictionary *app in _apps) {
+        NSString *cat = [app objectForKey:@"category"];
+        if (cat && [cat isEqualToString:category]) {
+            [result addObject:app];
+        }
+    }
+    return result;
+}
+
 #pragma mark - Нормализация ссылок
 
-// Гарантирует, что поле — полный http(s)-URL.
-// Полные ссылки не трогаем (fixlinks.py уже разложил всё по GitFlic).
-// Относительные пути достраиваем на ASSETS_BASE (GitHub raw, запасной).
 - (NSString *)normalizedAssetURL:(NSString *)link {
     if (!link || link.length == 0) return nil;
 
@@ -75,7 +151,6 @@
         return trimmed;
     }
 
-    // Относительный путь -> достраиваем запасную базу
     NSString *clean = [trimmed stringByReplacingOccurrencesOfString:@"../" withString:@""];
     while ([clean hasPrefix:@"/"]) {
         clean = [clean substringFromIndex:1];
@@ -86,7 +161,6 @@
 - (void)normalizeApps:(NSMutableArray *)apps {
     for (NSMutableDictionary *app in apps) {
 
-        // Иконка: пустая -> плейсхолдер, относительная -> достраиваем
         NSString *icon = [app objectForKey:@"icon"];
         if (icon == nil || [icon stringByTrimmingCharactersInSet:
             [NSCharacterSet whitespaceCharacterSet]].length == 0) {
@@ -96,7 +170,6 @@
             if (fixed) [app setObject:fixed forKey:@"icon"];
         }
 
-        // Скриншоты: достраиваем относительные, битые выкидываем
         NSMutableArray *shots = [NSMutableArray array];
         id rawShots = [app objectForKey:@"screenshots"];
         if ([rawShots isKindOfClass:[NSArray class]]) {
@@ -112,8 +185,6 @@
             [app removeObjectForKey:@"screenshots"];
         }
 
-        // debUrl не трогаем: fixlinks.py выдал прямые ссылки.
-        // Но если вдруг просочился относительный путь — достраиваем тем же способом.
         NSString *deb = [app objectForKey:@"debUrl"];
         if (deb && !([deb hasPrefix:@"http://"] || [deb hasPrefix:@"https://"])) {
             NSString *fixed = [self normalizedAssetURL:deb];
@@ -131,7 +202,7 @@
 - (BOOL)saveCache:(NSData *)data {
     NSError *err = nil;
     [[NSFileManager defaultManager] createDirectoryAtPath:
-        [self cachePath stringByDeletingLastPathComponent]
+        [[self cachePath] stringByDeletingLastPathComponent]
         withIntermediateDirectories:YES attributes:nil error:&err];
 
     BOOL ok = [data writeToFile:[self cachePath] options:NSDataWritingAtomic error:&err];
@@ -157,10 +228,8 @@
 
 #pragma mark - Загрузка каталога
 
-- (void)fetchCatalogWithCompletion:(void (^)(NSMutableArray *, NSString *))completion {
-    [self fetchFromURL:CATALOG_URL
-          isFallback:NO
-          completion:completion];
+- (void)fetchCatalogInternal:(void (^)(NSMutableArray *, NSString *))completion {
+    [self fetchFromURL:CATALOG_URL isFallback:NO completion:completion];
 }
 
 - (void)fetchFromURL:(NSString *)urlString
@@ -170,12 +239,7 @@
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
         NSLog(@"[RSDataStore] невалидный URL: %@", urlString);
-        if (!isFallback) {
-            NSLog(@"[RSDataStore] переход на запасной источник (GitHub)");
-            [self fetchFromURL:FALLBACK_CATALOG_URL isFallback:YES completion:completion];
-        } else {
-            [self completeWithCache:completion];
-        }
+        [self handleFetchFailureWithFallback:isFallback completion:completion];
         return;
     }
 
@@ -186,13 +250,6 @@
 
     NSLog(@"[RSDataStore] запрос: %@ (источник: %@)",
           urlString, isFallback ? @"GitHub (запасной)" : @"GitFlic (основной)");
-
-    NSURLConnection *conn = [NSURLConnection connectionWithRequest:req delegate:nil];
-    if (!conn) {
-        NSLog(@"[RSDataStore] не удалось создать соединение");
-        [self handleFetchFailureWithFallback:isFallback completion:completion];
-        return;
-    }
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         NSHTTPURLResponse *resp = nil;
@@ -213,12 +270,10 @@
               (long)status, (unsigned long)data.length);
 
         if (status != 200) {
-            NSLog(@"[RSDataStore] статус не 200 — считаем провалом");
             [self handleFetchFailureWithFallback:isFallback completion:completion];
             return;
         }
 
-        // Парсинг JSON
         NSError *jsonErr = nil;
         id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonErr];
         if (!obj) {
@@ -233,14 +288,11 @@
             apps = [NSMutableArray arrayWithArray:(NSArray *)obj];
 
         if (apps.count == 0) {
-            NSLog(@"[RSDataStore] каталог пуст");
             [self handleFetchFailureWithFallback:isFallback completion:completion];
             return;
         }
 
         [self normalizeApps:apps];
-
-        // Кэшируем сырые данные (без нормализации — кэш это про сеть, не про UI)
         [self saveCache:data];
 
         NSLog(@"[RSDataStore] каталог загружен: %lu приложений (источник: %@)",
@@ -267,28 +319,17 @@
 - (void)completeWithCache:(void (^)(NSMutableArray *, NSString *))completion {
     NSMutableArray *cached = [self loadCache];
     if (cached && cached.count > 0) {
+        [self normalizeApps:cached];
         NSLog(@"[RSDataStore] показан кэш: %lu приложений",
               (unsigned long)cached.count);
-        [self normalizeApps:cached];
         dispatch_async(dispatch_get_main_queue(), ^{
             completion(cached, @"Нет связи — показан сохранённый каталог");
         });
     } else {
-        NSLog(@"[RSDataStore] кэша нет — полный офлайн");
         dispatch_async(dispatch_get_main_queue(), ^{
             completion(nil, @"Нет связи и нет сохранённого каталога");
         });
     }
-}
-
-#pragma mark - Публичный доступ
-
-- (NSArray *)allApps {
-    return [NSArray arrayWithArray:_apps];
-}
-
-- (void)setApps:(NSMutableArray *)apps {
-    _apps = apps ?: [[NSMutableArray alloc] init];
 }
 
 @end
