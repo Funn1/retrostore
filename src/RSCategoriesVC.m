@@ -48,7 +48,7 @@
 
 #pragma mark - Иконки категорий
 
-// Иконки лежат на uCoz (HTTP): GitHub на iOS 6 недоступен из-за TLS.
+// Иконки лежат на uCoz (HTTP): HTTPS-хосты на iOS 6 недоступны из-за TLS.
 // Файла на сайте нет — остаётся эмодзи, ничего не ломается.
 - (NSString *)iconURLForCategory:(NSString *)cat {
     NSString *file = nil;
@@ -106,9 +106,8 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    // ВАЖНО: applyAppearance здесь НЕ вызываем — его делает только делегат
-    // при запуске и экран настроек при переключении. Повторный вызов
-    // из каждого экрана и размазывал тему.
+    // applyAppearance здесь НЕ вызываем — его делает только делегат
+    // при запуске и экран настроек при переключении.
 
     self.view.backgroundColor = [RSTheme pageBackground];
 
@@ -124,7 +123,6 @@
     [self.view addSubview:_table];
     [_table release];
 
-    // Кнопка настроек в шапке — дублирует вкладку, но мешать не будет
     self.navigationItem.rightBarButtonItem = [[[UIBarButtonItem alloc]
         initWithTitle:@"Настройки"
         style:UIBarButtonItemStyleBordered
@@ -166,6 +164,7 @@
     NSDictionary *map = [[self class] groupMap];
 
     [_cats release];
+    _cats = nil;
 
     if (_group == nil) {
         NSMutableArray *groups = [NSMutableArray array];
@@ -181,7 +180,6 @@
                 [cats addObject:c];
         }
         if ([_group isEqualToString:@"Другое"]) {
-            // Незнакомые категории из json тоже показываем внутри «Другого»
             for (NSString *c in [store categoryNames]) {
                 if (![self isKnownCategory:c] && [[store appsForCategory:c] count] > 0)
                     [cats addObject:c];
@@ -293,16 +291,19 @@
     NSString *cat = [_cats objectAtIndex:ip.row];
 
     UIImageView *badge = (UIImageView *)[cell viewWithTag:9];
-    badge.backgroundColor = [self colorForCategory:cat];
-
     UILabel *letter = (UILabel *)[cell viewWithTag:10];
-    letter.text = [self emojiForCategory:cat];
-    letter.hidden = NO;
-    badge.image = nil;
-
     UILabel *title = (UILabel *)[cell viewWithTag:11];
-    title.text = cat;
-    title.textColor = [RSTheme primaryText];
+
+    if (badge) badge.backgroundColor = [self colorForCategory:cat];
+    if (letter) {
+        letter.text = [self emojiForCategory:cat];
+        letter.hidden = NO;
+    }
+    if (badge) badge.image = nil;
+    if (title) {
+        title.text = cat;
+        title.textColor = [RSTheme primaryText];
+    }
 
     cell.detailTextLabel.textColor = [RSTheme secondaryText];
 
@@ -321,27 +322,28 @@
     }
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%d", count];
 
-    // Своя иконка категории с uCoz. Не загрузилась — остаётся эмодзи.
+    // Своя иконка категории с uCoz. ВАЖНО: блок НЕ трогает self, _table и _cats —
+    // только ячейку, которую сам удерживает. Проверка актуальности — по метке
+    // категории внутри ячейки, поэтому ни зомби-контроллера, ни гонок с reuse.
     NSString *iconUrl = [self iconURLForCategory:cat];
     if (iconUrl) {
-        NSString *catName = cat;
+        NSString *catName = cat;   // копия для блока — cat сам может быть переиспользован
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             UIImage *img = RSImageForIcon(iconUrl);
-            if (img) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    // ячейка могла уйти в переиспользование — проверяем категорию
-                    NSIndexPath *cur = [_table indexPathForCell:cell];
-                    if (cur && cur.row < (NSInteger)_cats.count &&
-                        [catName isEqualToString:[_cats objectAtIndex:cur.row]]) {
-                        badge.image = img;
-                        letter.hidden = YES;
-                    }
-                });
-            }
+            if (!img) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UILabel *cur = (UILabel *)[cell viewWithTag:11];
+                if (!cur || ![cur.text isEqualToString:catName]) return;
+                UIImageView *b = (UIImageView *)[cell viewWithTag:9];
+                UILabel *l = (UILabel *)[cell viewWithTag:10];
+                if (b) b.image = img;
+                if (l) l.hidden = YES;
+            });
         });
     }
 
     return cell;
+
 }
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
