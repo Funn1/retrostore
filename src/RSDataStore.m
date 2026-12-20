@@ -2,10 +2,13 @@
 //  RSDataStore.m
 //  RetroStore
 //
-//  Каталог:
-//    1. GitFlic  (основной)   — доступен из России
-//    2. GitHub raw (запасной) — если GitFlic не ответил
-//  Каталог кэшируется; при полном провале показывается кэш.
+//  Источники каталога (от свежего к гарантированному):
+//    1. GitFlic      (основной)
+//    2. GitHub raw   (запасной)
+//    3. Google Drive (третья копия)
+//    4. Кэш на диске (последняя удачная загрузка)
+//    5. Бандл        (вшитая копия apps.json — есть всегда)
+//  Приложение никогда не остаётся без каталога.
 //
 
 #import "RSDataStore.h"
@@ -17,6 +20,10 @@
 
 #define FALLBACK_CATALOG_URL \
     @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
+
+// Google Drive — третья копия каталога
+#define DRIVE_CATALOG_URL \
+    @"https://drive.google.com/uc?export=download&confirm=t&id=11nO6zHnFh7sOt-JNoIFYiMmVsBhXReNu"
 
 #define ASSETS_BASE @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/"
 
@@ -38,18 +45,15 @@
 - (NSMutableArray *)normalizeApps:(NSArray *)apps;
 - (NSString *)normalizedAssetURL:(NSString *)link;
 
-- (void)fetchCatalogInternal:(void (^)(NSArray *apps, NSString *message))completion;
-- (void)fetchFromURL:(NSString *)urlString
-          isFallback:(BOOL)isFallback
-          completion:(void (^)(NSArray *apps, NSString *message))completion;
-- (void)handleFetchFailureWithFallback:(BOOL)isFallback
-                            completion:(void (^)(NSArray *apps, NSString *message))completion;
-- (void)completeWithCache:(void (^)(NSArray *apps, NSString *message))completion;
+- (void)trySources:(NSArray *)sources
+             index:(NSUInteger)index
+        completion:(void (^)(NSArray *apps, NSString *message))completion;
 
 - (NSString *)cachePath;
 - (BOOL)saveCache:(NSData *)data;
 - (NSMutableArray *)loadCache;
-
+- (NSMutableArray *)loadBundledCatalog;
+- (NSMutableArray *)loadLocalCatalog;
 - (void)postCatalogUpdated;
 
 @end
@@ -84,7 +88,7 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     if (!completion) return;
 
     [[RSDataStore sharedStore] fetchCatalogInternal:^(NSArray *loaded, NSString *message) {
-        if (loaded) {
+        if (loaded && loaded.count > 0) {
             completion(loaded, nil);
         } else {
             NSString *msg = message ?: @"Не удалось загрузить каталог";
@@ -157,8 +161,7 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     return [ASSETS_BASE stringByAppendingString:clean];
 }
 
-// Готовит НОВЫЙ массив с НОВЫМИ мутабельными словарями.
-// Ничего не мутируем в исходных объектах — они могут быть неизменяемыми.
+// Строит НОВЫЙ массив с НОВЫМИ мутабельными словарями.
 - (NSMutableArray *)normalizeApps:(NSArray *)apps {
     NSMutableArray *result = [NSMutableArray array];
     if (![apps isKindOfClass:[NSArray class]]) return result;
@@ -168,7 +171,6 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
         NSMutableDictionary *app = [NSMutableDictionary dictionaryWithDictionary:(NSDictionary *)obj];
 
-        // Иконка: пустая -> плейсхолдер, относительная -> достраиваем
         NSString *icon = app[@"icon"];
         if (![icon isKindOfClass:[NSString class]] || icon.length == 0) {
             app[@"icon"] = PLACEHOLDER_URL;
@@ -177,7 +179,6 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
             if (fixed) app[@"icon"] = fixed;
         }
 
-        // Скриншоты: достраиваем относительные, битые выкидываем
         NSMutableArray *shots = [NSMutableArray array];
         id rawShots = app[@"screenshots"];
         if ([rawShots isKindOfClass:[NSArray class]]) {
@@ -191,7 +192,6 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
             app[@"screenshots"] = shots;
         }
 
-        // debUrl: прямые ссылки не трогаем, относительные достраиваем
         NSString *deb = app[@"debUrl"];
         if ([deb isKindOfClass:[NSString class]]
             && !([deb hasPrefix:@"http://"] || [deb hasPrefix:@"https://"])) {
@@ -204,7 +204,7 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     return result;
 }
 
-#pragma mark - Кэш
+#pragma mark - Локальные источники
 
 - (NSString *)cachePath {
     return CATALOG_DATA;
@@ -223,50 +223,96 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     return ok;
 }
 
+- (NSMutableArray *)loadBundledCatalog {
+    NSString *path = [[NSBundle mainBundle] pathForResource:@"apps" ofType:@"json"];
+    if (!path) {
+        NSLog(@"[RSDataStore] бандл-копии apps.json нет");
+        return nil;
+    }
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data) return nil;
+
+    NSError *err = nil;
+    id obj = [NSJSONSerialization JSONObjectWithData:data
+                                             options:NSJSONReadingMutableContainers
+                                               error:&err];
+    if ([obj isKindOfClass:[NSArray class]]) {
+        NSLog(@"[RSDataStore] прочитан бандл-каталог: %lu записей",
+              (unsigned long)[obj count]);
+        return [NSMutableArray arrayWithArray:(NSArray *)obj];
+    }
+    NSLog(@"[RSDataStore] бандл-JSON не разобран: %@", err);
+    return nil;
+}
+
 - (NSMutableArray *)loadCache {
     NSData *data = [NSData dataWithContentsOfFile:[self cachePath]];
     if (!data) return nil;
 
     NSError *err = nil;
-    // MutableContainers: элементы гарантированно мутабельные
     id obj = [NSJSONSerialization JSONObjectWithData:data
                                              options:NSJSONReadingMutableContainers
                                                error:&err];
-    if (!obj) {
-        NSLog(@"[RSDataStore] кэш повреждён: %@", err);
-        return nil;
-    }
-    if ([obj isKindOfClass:[NSMutableArray class]]) return obj;
     if ([obj isKindOfClass:[NSArray class]]) {
+        NSLog(@"[RSDataStore] прочитан кэш: %lu записей",
+              (unsigned long)[obj count]);
         return [NSMutableArray arrayWithArray:(NSArray *)obj];
     }
+    NSLog(@"[RSDataStore] кэш повреждён: %@", err);
     return nil;
+}
+
+// Кэш, затем бандл
+- (NSMutableArray *)loadLocalCatalog {
+    NSMutableArray *cached = [self loadCache];
+    if (cached.count > 0) return cached;
+    return [self loadBundledCatalog];
 }
 
 #pragma mark - Уведомление контроллерам
 
 - (void)postCatalogUpdated {
-    NSLog(@"[RSDataStore] рассылаю уведомление о каталоге");
     [[NSNotificationCenter defaultCenter]
         postNotificationName:RSCatalogUpdatedNotification
                       object:nil];
-    NSLog(@"[RSDataStore] уведомление разослано");
 }
 
-#pragma mark - Загрузка каталога
+#pragma mark - Загрузка каталога: цепочка источников
 
 - (void)fetchCatalogInternal:(void (^)(NSArray *, NSString *))completion {
-    [self fetchFromURL:CATALOG_URL isFallback:NO completion:completion];
+    NSArray *sources = @[ CATALOG_URL, FALLBACK_CATALOG_URL, DRIVE_CATALOG_URL ];
+    [self trySources:sources index:0 completion:completion];
 }
 
-- (void)fetchFromURL:(NSString *)urlString
-          isFallback:(BOOL)isFallback
-          completion:(void (^)(NSArray *, NSString *))completion {
+// Перебирает источники по порядку. На успех — отдаёт каталог и кэширует.
+// Когда все источники исчерпаны — берёт кэш, затем бандл.
+// Completion вызывается ровно один раз.
+- (void)trySources:(NSArray *)sources
+             index:(NSUInteger)index
+        completion:(void (^)(NSArray *, NSString *))completion {
 
+    // Все сетевые источники исчерпаны — локальные
+    if (index >= sources.count) {
+        NSLog(@"[RSDataStore] сетевые источники исчерпаны — беру локальные");
+        NSMutableArray *local = [self loadLocalCatalog];
+        NSMutableArray *apps = [self normalizeApps:local];
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (apps.count > 0) {
+                [self postCatalogUpdated];
+                if (completion) completion(apps, @"Нет связи — показан сохранённый каталог");
+            } else {
+                if (completion) completion(nil, @"Каталог пуст и не удалось обновиться");
+            }
+        });
+        return;
+    }
+
+    NSString *urlString = [sources objectAtIndex:index];
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
         NSLog(@"[RSDataStore] невалидный URL: %@", urlString);
-        [self handleFetchFailureWithFallback:isFallback completion:completion];
+        [self trySources:sources index:index + 1 completion:completion];
         return;
     }
 
@@ -275,8 +321,14 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     [req setTimeoutInterval:REQUEST_TIMEOUT];
     [req setValue:@"RetroStore/1.0 (iOS 6)" forHTTPHeaderField:@"User-Agent"];
 
-    NSLog(@"[RSDataStore] запрос: %@ (источник: %@)",
-          urlString, isFallback ? @"GitHub (запасной)" : @"GitFlic (основной)");
+    NSString *sourceName = @"?"; // для лога
+    if ([urlString rangeOfString:@"gitflic.ru"].location != NSNotFound) sourceName = @"GitFlic";
+    else if ([urlString rangeOfString:@"github"].location != NSNotFound) sourceName = @"GitHub";
+    else if ([urlString rangeOfString:@"google"].location != NSNotFound) sourceName = @"Google Drive";
+
+    NSLog(@"[RSDataStore] запрос [%lu/%lu] %@: %@",
+          (unsigned long)(index + 1), (unsigned long)sources.count,
+          sourceName, urlString);
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         NSHTTPURLResponse *resp = nil;
@@ -286,20 +338,20 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
                                                         error:&err];
 
         if (err || !data) {
-            NSLog(@"[RSDataStore] ошибка запроса: %@ (домен %@, код %ld)",
+            NSLog(@"[RSDataStore] %@: ошибка запроса: %@ (домен %@, код %ld)",
+                  sourceName,
                   err.localizedDescription ?: @"нет данных",
-                  err.domain ?: @"-",
-                  (long)err.code);
-            [self handleFetchFailureWithFallback:isFallback completion:completion];
+                  err.domain ?: @"-", (long)err.code);
+            [self trySources:sources index:index + 1 completion:completion];
             return;
         }
 
         NSInteger status = [resp statusCode];
-        NSLog(@"[RSDataStore] ответ: статус %ld, байт: %lu",
-              (long)status, (unsigned long)data.length);
+        NSLog(@"[RSDataStore] %@: статус %ld, байт: %lu",
+              sourceName, (long)status, (unsigned long)data.length);
 
         if (status != 200) {
-            [self handleFetchFailureWithFallback:isFallback completion:completion];
+            [self trySources:sources index:index + 1 completion:completion];
             return;
         }
 
@@ -307,71 +359,29 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
         id obj = [NSJSONSerialization JSONObjectWithData:data
                                                  options:NSJSONReadingMutableContainers
                                                    error:&jsonErr];
-        if (!obj) {
-            NSLog(@"[RSDataStore] JSON не разобран: %@", jsonErr);
-            [self handleFetchFailureWithFallback:isFallback completion:completion];
+        if (!obj || ![obj isKindOfClass:[NSArray class]]) {
+            NSLog(@"[RSDataStore] %@: JSON не разобран: %@", sourceName, jsonErr);
+            [self trySources:sources index:index + 1 completion:completion];
             return;
         }
 
-        NSMutableArray *raw = nil;
-        if ([obj isKindOfClass:[NSMutableArray class]]) raw = obj;
-        else if ([obj isKindOfClass:[NSArray class]])
-            raw = [NSMutableArray arrayWithArray:(NSArray *)obj];
-
-        NSMutableArray *apps = [self normalizeApps:raw];
+        NSMutableArray *apps = [self normalizeApps:(NSArray *)obj];
         if (apps.count == 0) {
-            NSLog(@"[RSDataStore] каталог пуст или не распознан");
-            [self handleFetchFailureWithFallback:isFallback completion:completion];
+            NSLog(@"[RSDataStore] %@: каталог пуст или не распознан", sourceName);
+            [self trySources:sources index:index + 1 completion:completion];
             return;
         }
 
         [self saveCache:data];
 
         NSLog(@"[RSDataStore] каталог загружен: %lu приложений (источник: %@)",
-              (unsigned long)apps.count,
-              isFallback ? @"GitHub" : @"GitFlic");
+              (unsigned long)apps.count, sourceName);
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            NSLog(@"[RSDataStore] main-queue: вызываю контроллер");
             [self postCatalogUpdated];
             if (completion) completion(apps, nil);
-            NSLog(@"[RSDataStore] main-queue: контроллер отработал");
         });
     });
-}
-
-- (void)handleFetchFailureWithFallback:(BOOL)isFallback
-                            completion:(void (^)(NSArray *, NSString *))completion {
-    if (!isFallback) {
-        NSLog(@"[RSDataStore] GitFlic не ответил — пробуем GitHub (запасной)");
-        [self fetchFromURL:FALLBACK_CATALOG_URL isFallback:YES completion:completion];
-    } else {
-        NSLog(@"[RSDataStore] оба источника недоступны");
-        [self completeWithCache:completion];
-    }
-}
-
-- (void)completeWithCache:(void (^)(NSArray *, NSString *))completion {
-    NSMutableArray *cached = [self loadCache];
-    NSMutableArray *apps = [self normalizeApps:cached];
-
-    if (apps.count > 0) {
-        NSLog(@"[RSDataStore] показан кэш: %lu приложений",
-              (unsigned long)apps.count);
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NSLog(@"[RSDataStore] main-queue: показываю кэш");
-            [self postCatalogUpdated];
-            if (completion) completion(apps, @"Нет связи — показан сохранённый каталог");
-            NSLog(@"[RSDataStore] main-queue: кэш показан, контроллер отработал");
-        });
-    } else {
-        NSLog(@"[RSDataStore] кэша нет — отдаю пустой каталог");
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NSLog(@"[RSDataStore] main-queue: вызываю контроллер с пустым каталогом");
-            if (completion) completion([NSMutableArray array], @"Нет связи");
-            NSLog(@"[RSDataStore] main-queue: контроллер отработал");
-        });
-    }
 }
 
 @end
