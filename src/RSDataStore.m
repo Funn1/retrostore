@@ -2,7 +2,7 @@
 //  RSDataStore.m
 //  RetroStore
 //
-//  Источники каталога:
+//  Каталог:
 //    1. GitFlic  (основной)   — доступен из России
 //    2. GitHub raw (запасной) — если GitFlic не ответил
 //  Каталог кэшируется; при полном провале показывается кэш.
@@ -12,7 +12,7 @@
 
 // ---------------------------------------------------------- Константы URL ---
 
-// Основной источник: GitFlic (raw по ветке, query-формат)
+// Основной источник: GitFlic (raw по ветке)
 #define CATALOG_URL \
     @"https://gitflic.ru/project/funn/retrostore-web/blob/raw?file=apps.json&branch=main"
 
@@ -31,8 +31,6 @@
 #define CATALOG_DATA @"/var/mobile/Library/Caches/retrostore_catalog.json"
 
 #define REQUEST_TIMEOUT 20.0
-
-#define RS_ERR_DOMAIN @"RetroStore"
 
 // ------------------------------------------------- Расширение класса (ivars) ---
 
@@ -57,9 +55,14 @@
 - (BOOL)saveCache:(NSData *)data;
 - (NSMutableArray *)loadCache;
 
+- (void)postCatalogUpdated;
+
 @end
 
 // ------------------------------------------------------------ Реализация ---
+
+// Уведомление «каталог обновился» — объявлено в RSDataStore.h через extern.
+NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
 @implementation RSDataStore
 
@@ -88,7 +91,7 @@
         if (loaded) {
             completion(loaded, nil);
         } else {
-            NSError *err = [NSError errorWithDomain:RS_ERR_DOMAIN code:1001
+            NSError *err = [NSError errorWithDomain:@"RetroStore" code:1001
                           userInfo:[NSDictionary dictionaryWithObject:
                               (message ?: @"Не удалось загрузить каталог")
                               forKey:NSLocalizedDescriptionKey]];
@@ -141,6 +144,8 @@
 
 #pragma mark - Нормализация ссылок
 
+// Полные http(s)-ссылки не трогаем (fixlinks.py уже всё разложил по GitFlic).
+// Относительные пути достраиваем на ASSETS_BASE (GitHub raw, запасной).
 - (NSString *)normalizedAssetURL:(NSString *)link {
     if (!link || link.length == 0) return nil;
 
@@ -161,6 +166,7 @@
 - (void)normalizeApps:(NSMutableArray *)apps {
     for (NSMutableDictionary *app in apps) {
 
+        // Иконка: пустая -> плейсхолдер, относительная -> достраиваем
         NSString *icon = [app objectForKey:@"icon"];
         if (icon == nil || [icon stringByTrimmingCharactersInSet:
             [NSCharacterSet whitespaceCharacterSet]].length == 0) {
@@ -170,6 +176,7 @@
             if (fixed) [app setObject:fixed forKey:@"icon"];
         }
 
+        // Скриншоты: достраиваем относительные, битые выкидываем
         NSMutableArray *shots = [NSMutableArray array];
         id rawShots = [app objectForKey:@"screenshots"];
         if ([rawShots isKindOfClass:[NSArray class]]) {
@@ -185,6 +192,7 @@
             [app removeObjectForKey:@"screenshots"];
         }
 
+        // debUrl: прямые ссылки не трогаем, относительные достраиваем
         NSString *deb = [app objectForKey:@"debUrl"];
         if (deb && !([deb hasPrefix:@"http://"] || [deb hasPrefix:@"https://"])) {
             NSString *fixed = [self normalizedAssetURL:deb];
@@ -224,6 +232,14 @@
     }
     NSLog(@"[RSDataStore] кэш повреждён: %@", err);
     return nil;
+}
+
+#pragma mark - Уведомление контроллерам
+
+- (void)postCatalogUpdated {
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:RSCatalogUpdatedNotification
+                      object:nil];
 }
 
 #pragma mark - Загрузка каталога
@@ -300,6 +316,7 @@
               isFallback ? @"GitHub" : @"GitFlic");
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            [self postCatalogUpdated];
             completion(apps, nil);
         });
     });
@@ -323,6 +340,7 @@
         NSLog(@"[RSDataStore] показан кэш: %lu приложений",
               (unsigned long)cached.count);
         dispatch_async(dispatch_get_main_queue(), ^{
+            [self postCatalogUpdated];
             completion(cached, @"Нет связи — показан сохранённый каталог");
         });
     } else {
