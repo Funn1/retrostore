@@ -1,21 +1,65 @@
 #import "RSTheme.h"
 
-static NSString * const RSFlatKey = @"rs_theme_flat";
+// Имена тем. Хранятся строкой, чтобы новые темы добавлялись без смены схемы.
+static NSString * const RSThemeKey = @"rs_theme_name";
+static NSString * const RSFlatKey  = @"rs_theme_flat"; // старый ключ, только для миграции
+
+static NSString * const RSThemeClassic  = @"classic";
+static NSString * const RSThemeFlatBlue = @"flat_blue";
+static NSString * const RSThemeFlatMint = @"flat_mint";
+static NSString * const RSThemeFlatRed  = @"flat_red";
 
 @implementation RSTheme
 
-// Нет сохранённого выбора — работаем как настоящий iOS 6.
-// Flat включается ТОЛЬКО явным выбором пользователя в настройках.
+// Валидирует имя темы и мигрирует старый выбор (rs_theme_flat),
+// чтобы после обновления сохранилась та же тема, что была у пользователя
++ (NSString *)themeName {
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    NSString *t = [d stringForKey:RSThemeKey];
+
+    if (!t) {
+        t = [d boolForKey:RSFlatKey] ? RSThemeFlatBlue : RSThemeClassic;
+    }
+
+    if (![t isEqualToString:RSThemeClassic]  &&
+        ![t isEqualToString:RSThemeFlatBlue] &&
+        ![t isEqualToString:RSThemeFlatMint] &&
+        ![t isEqualToString:RSThemeFlatRed]) {
+        t = RSThemeClassic;
+    }
+    return t;
+}
+
++ (void)setThemeName:(NSString *)name {
+    if (![name isEqualToString:RSThemeClassic]  &&
+        ![name isEqualToString:RSThemeFlatBlue] &&
+        ![name isEqualToString:RSThemeFlatMint] &&
+        ![name isEqualToString:RSThemeFlatRed]) {
+        return;
+    }
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    [d setObject:name forKey:RSThemeKey];
+    // Старый ключ синхронизируем: если где-то останется код со setModern,
+    // он увидит корректное состояние
+    [d setBool:![name isEqualToString:RSThemeClassic] forKey:RSFlatKey];
+    [d synchronize];
+}
+
+// Совместимость: "не классика" = Flat. Классика — как настоящий iOS 6.
 + (BOOL)isModern {
-    return [[NSUserDefaults standardUserDefaults] boolForKey:RSFlatKey];
+    return ![[self themeName] isEqualToString:RSThemeClassic];
 }
 
 + (void)setModern:(BOOL)modern {
-    [[NSUserDefaults standardUserDefaults] setBool:modern forKey:RSFlatKey];
-    [[NSUserDefaults standardUserDefaults] synchronize];
+    [self setThemeName:modern ? RSThemeFlatBlue : RSThemeClassic];
 }
 
+// Акцент зависит от темы. Классика использует свой стальной синий
+// (его красит applyAppearance), для классики возвращаем общий цвет.
 + (UIColor *)accentColor {
+    NSString *t = [self themeName];
+    if ([t isEqualToString:RSThemeFlatMint]) return [UIColor colorWithRed:0.10 green:0.66 blue:0.55 alpha:1.0];
+    if ([t isEqualToString:RSThemeFlatRed])  return [UIColor colorWithRed:0.86 green:0.22 blue:0.19 alpha:1.0];
     return [UIColor colorWithRed:0.20 green:0.48 blue:0.86 alpha:1.0];
 }
 
@@ -52,7 +96,7 @@ static NSString * const RSFlatKey = @"rs_theme_flat";
                            : [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
 
     if (modern) {
-        [[UINavigationBar appearance] setBackgroundImage:[self solidImageWithColor:[self accentColor]]
+        [[UINavigationBar appearance] setBackgroundImage:[self solidImageWithColor:tint]
                                           forBarMetrics:UIBarMetricsDefault];
         [[UITabBar appearance] setBackgroundImage:[self solidImageWithColor:[UIColor whiteColor]]];
     } else {
@@ -69,18 +113,13 @@ static NSString * const RSFlatKey = @"rs_theme_flat";
                                     forKey:UITextAttributeTextColor]];
 
     // tintColor не является UI_APPEARANCE_SELECTOR: у appearance-прокси
-    // этого селектора нет, и прямой вызов ронял приложение
-    // (unrecognized selector) при каждом переключении темы.
-    // Проверяем селектор: на iOS 6 пропускаем, где валиден — красим.
+    // этого селектора нет, прямой вызов ронял приложение. Проверяем селектор.
     if ([[UINavigationBar appearance] respondsToSelector:@selector(setTintColor:)]) {
         [[UINavigationBar appearance] setTintColor:tint];
     }
     if ([[UITabBar appearance] respondsToSelector:@selector(setTintColor:)]) {
         [[UITabBar appearance] setTintColor:tint];
     }
-
-    // Шрифты здесь не трогаем — глобальные подмены шрифта
-    // и были источником «слипания» текста
 }
 
 + (UIImage *)iconHome {

@@ -19,7 +19,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    return 2;
+    return 4;
 }
 
 - (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
@@ -44,18 +44,32 @@
     cell.textLabel.frame = CGRectMake(56, 10, 220, 22);
     cell.detailTextLabel.frame = CGRectMake(56, 30, 220, 16);
 
-    BOOL modern = [RSTheme isModern];
-    BOOL selected = (ip.row == (modern ? 1 : 0));
+    NSString *theme = [RSTheme themeName];
+    BOOL selected =
+        (ip.row == 0 && [theme isEqualToString:@"classic"]) ||
+        (ip.row == 1 && [theme isEqualToString:@"flat_blue"]) ||
+        (ip.row == 2 && [theme isEqualToString:@"flat_mint"]) ||
+        (ip.row == 3 && [theme isEqualToString:@"flat_red"]);
 
     if (ip.row == 0) {
         cell.textLabel.text = @"Классика iOS 6";
         cell.detailTextLabel.text = @"Градиенты и сталь iOS 6";
         ((UIView *)[cell viewWithTag:21]).backgroundColor =
             [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
-    } else {
+    } else if (ip.row == 1) {
         cell.textLabel.text = @"Плоский голубой";
         cell.detailTextLabel.text = @"Плоский, акцент синий";
         ((UIView *)[cell viewWithTag:21]).backgroundColor = [RSTheme accentColor];
+    } else if (ip.row == 2) {
+        cell.textLabel.text = @"Плоский мятный";
+        cell.detailTextLabel.text = @"Плоский, акцент мятный";
+        ((UIView *)[cell viewWithTag:21]).backgroundColor =
+            [UIColor colorWithRed:0.10 green:0.66 blue:0.55 alpha:1.0];
+    } else {
+        cell.textLabel.text = @"Плоский красный";
+        cell.detailTextLabel.text = @"Плоский, акцент красный";
+        ((UIView *)[cell viewWithTag:21]).backgroundColor =
+            [UIColor colorWithRed:0.86 green:0.22 blue:0.19 alpha:1.0];
     }
 
     cell.textLabel.textColor = [RSTheme primaryText];
@@ -68,10 +82,16 @@
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
 
-    BOOL newModern = (ip.row == 1);
-    if (newModern == [RSTheme isModern]) return;
+    NSString *newTheme = nil;
+    switch (ip.row) {
+        case 0: newTheme = @"classic";   break;
+        case 1: newTheme = @"flat_blue"; break;
+        case 2: newTheme = @"flat_mint"; break;
+        default:newTheme = @"flat_red";  break;
+    }
+    if ([newTheme isEqualToString:[RSTheme themeName]]) return;
 
-    [RSTheme setModern:newModern];
+    [RSTheme setThemeName:newTheme];
     [RSTheme applyAppearance];
     [[NSNotificationCenter defaultCenter] postNotificationName:RSThemeChangedNotification
                                                         object:nil];

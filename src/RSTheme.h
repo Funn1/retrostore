@@ -18,5 +18,7 @@
 + (UIImage *)iconHome;
 + (UIImage *)iconGrid;
 + (UIImage *)iconGear;
++ (NSString *)themeName;
++ (void)setThemeName:(NSString *)name;
 
 @end
