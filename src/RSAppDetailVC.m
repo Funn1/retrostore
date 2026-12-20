@@ -68,26 +68,6 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
 
 // Пакет приложения реально существует в /Applications?
 // Записи в installed.plist могли остаться от прошлых тестов,
-// а установка не дойти до конца — верим только живому пакету
-static BOOL RSBundleReallyInstalled(NSDictionary *app) {
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSString *ident = [app objectForKey:@"bundle"];
-    if (!ident || ident.length == 0) ident = [app objectForKey:@"bundleId"];
-    if (!ident || ident.length == 0) ident = [app objectForKey:@"id"];
-    if (!ident || ident.length == 0) return NO;
-
-    NSString *p = [NSString stringWithFormat:@"/Applications/%@.app", ident];
-    BOOL isDir = NO;
-    if ([fm fileExistsAtPath:p isDirectory:&isDir] && isDir) return YES;
-
-    // Запасной вариант: хелпер мог записать имя вместо идентификатора
-    NSString *name = [app objectForKey:@"name"];
-    if (name && name.length > 0) {
-        p = [NSString stringWithFormat:@"/Applications/%@.app", name];
-        if ([fm fileExistsAtPath:p isDirectory:&isDir] && isDir) return YES;
-    }
-    return NO;
-}
 
 #pragma mark - Круговой прогресс (как в App Store)
 
