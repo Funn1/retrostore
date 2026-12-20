@@ -21,4 +21,4 @@ after-stage::
 	@mkdir -p $(THEOS_STAGING_DIR)/DEBIAN
 	@cp deb/postinst $(THEOS_STAGING_DIR)/DEBIAN/postinst
 	@chmod 755 $(THEOS_STAGING_DIR)/DEBIAN/postinst
-	@mkdir -p $(THEOS_STAGING_DIR)/Applications/RetroStore.app/deps && cp deps/tlsfix.deb $(THEOS_STAGING_DIR)/Applications/RetroStore.app/deps/
+	@mkdir -p $(THEOS_STAGING_DIR)/Applications/RetroStore.app/deps && cp deps/com.skyglow.tlsfix_1.3_iphoneos-arm.deb $(THEOS_STAGING_DIR)/Applications/RetroStore.app/deps/
