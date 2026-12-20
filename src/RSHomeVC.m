@@ -55,6 +55,7 @@ static UIImage *RSDrawSearchIcon(UIColor *color, BOOL flat) {
 static UIImage *RSDrawDotsIcon(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
     CGContextRef c = UIGraphicsGetCurrentContext();
+
     CGContextSetFillColorWithColor(c, color.CGColor);
     CGContextFillEllipseInRect(c, CGRectMake(4, 10, 4, 4));
     CGContextFillEllipseInRect(c, CGRectMake(10, 10, 4, 4));
@@ -161,6 +162,11 @@ static UIColor *RSNavIconColor(void) {
                                              selector:@selector(themeChanged:)
                                                  name:RSThemeChangedNotification
                                                object:nil];
+
+    // Запускаем загрузку каталога ДО первого refresh:
+    // без этого store пуст, таблица пуста, «Загрузка каталога…» крутится вечно
+    [self loadCatalog];
+
     [self refresh];
 }
 
@@ -178,6 +184,26 @@ static UIColor *RSNavIconColor(void) {
     [_filtered release];
     [_pendingIcons release];
     [super dealloc];
+}
+
+// Запускает загрузку каталога (GitFlic -> GitHub -> Drive -> кэш -> бандл)
+// и по завершении кормит store и перерисовывает UI.
+// Комплшн от RSDataStore приходит на главном потоке — refresh безопасен.
+- (void)loadCatalog {
+    [RSDataStore loadCatalogWithCompletion:^(NSArray *apps, NSError *error) {
+        if (apps && apps.count > 0) {
+            RSDataStore *store = [RSDataStore sharedStore];
+            [store setAllApps:apps];
+
+            // Featured — первые 5 приложений каталога для слайдера
+            NSUInteger n = apps.count < 5 ? apps.count : 5;
+            NSRange range = NSMakeRange(0, n);
+            [store setFeaturedApps:[apps subarrayWithRange:range]];
+        }
+        // Пустой каталог или ошибка — refresh всё равно покажет
+        // актуальное состояние: «Загрузка каталога…» спрячется, если список непуст
+        [self refresh];
+    }];
 }
 
 // Кнопки шапки пересоздаются в стиле активной темы — вызывается и на старте, и на смене темы
@@ -256,8 +282,8 @@ static UIColor *RSNavIconColor(void) {
     _dots.frame = CGRectMake(0, 182, w, 20);
     _slider.contentSize = CGSizeMake(w * _featured.count, 180);
     NSArray *old = [[_slider subviews] copy];
-	for (UIView *v in old) [v removeFromSuperview];
-	[old release];
+    for (UIView *v in old) [v removeFromSuperview];
+    [old release];
 
 
     for (int i = 0; i < (int)_featured.count; i++) {
