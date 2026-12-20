@@ -1,16 +1,12 @@
-#!/bin/bash
+#!/bin/sh
 
-chown root:wheel /Applications/RetroStore.app/RetroHelper
-chmod 4755 /Applications/RetroStore.app/RetroHelper
-
-TLSFIX_NAME=com.skyglow.tlsfix_1.3_iphoneos-arm.deb
-TLSFIX_DEB=deps/$(TLSFIX_NAME)
-
-if ! dpkg -s "$TLSFIX_NAME" >/dev/null 2>&1; then
-  echo "TLSFix не найден, ставим из комплекта RetroStore..."
-  dpkg -i "$TLSFIX_DEB" || echo "TLSFix не установился — будет работать HTTP-зеркало"
-else
-  echo "TLSFix уже установлен, пропускаем"
+# Проверяем наличие TLSFix
+if [ ! -f /Library/MobileSubstrate/DynamicLibraries/tlsfix.dylib ]; then
+    echo \"TLSFix не найден, ставим из комплекта RetroStore...\"
+    dpkg -i /Applications/RetroStore.app/deps/com.skyglow.tlsfix_1.3_iphoneos-arm.deb
+    if [ $? -ne 0 ]; then
+        echo \"TLSFix не установился — будет работать HTTP-зеркало\"
+    fi
 fi
 
 exit 0
