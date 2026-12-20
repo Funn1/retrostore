@@ -12,22 +12,17 @@
 
 // ---------------------------------------------------------- Константы URL ---
 
-// Основной источник: GitFlic (raw по ветке)
 #define CATALOG_URL \
     @"https://gitflic.ru/project/funn/retrostore-web/blob/raw?file=apps.json&branch=main"
 
-// Запасной источник: GitHub raw
 #define FALLBACK_CATALOG_URL \
     @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
 
-// База для достройки относительных путей (иконки/скриншоты без http)
 #define ASSETS_BASE @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/"
 
-// Плейсхолдер иконки — полной ссылкой
 #define PLACEHOLDER_URL \
     @"https://gitflic.ru/project/funn/retrostore-web/blob/raw?file=icons/placeholder.png&branch=main&inline=true"
 
-// Кэш каталога на телефоне
 #define CATALOG_DATA @"/var/mobile/Library/Caches/retrostore_catalog.json"
 
 #define REQUEST_TIMEOUT 20.0
@@ -40,16 +35,16 @@
     NSMutableArray *_featuredApps;
 }
 
-- (void)normalizeApps:(NSMutableArray *)apps;
+- (NSMutableArray *)normalizeApps:(NSArray *)apps;
 - (NSString *)normalizedAssetURL:(NSString *)link;
 
-- (void)fetchCatalogInternal:(void (^)(NSMutableArray *apps, NSString *message))completion;
+- (void)fetchCatalogInternal:(void (^)(NSArray *apps, NSString *message))completion;
 - (void)fetchFromURL:(NSString *)urlString
           isFallback:(BOOL)isFallback
-          completion:(void (^)(NSMutableArray *apps, NSString *message))completion;
+          completion:(void (^)(NSArray *apps, NSString *message))completion;
 - (void)handleFetchFailureWithFallback:(BOOL)isFallback
-                            completion:(void (^)(NSMutableArray *apps, NSString *message))completion;
-- (void)completeWithCache:(void (^)(NSMutableArray *apps, NSString *message))completion;
+                            completion:(void (^)(NSArray *apps, NSString *message))completion;
+- (void)completeWithCache:(void (^)(NSArray *apps, NSString *message))completion;
 
 - (NSString *)cachePath;
 - (BOOL)saveCache:(NSData *)data;
@@ -61,7 +56,6 @@
 
 // ------------------------------------------------------------ Реализация ---
 
-// Уведомление «каталог обновился» — объявлено в RSDataStore.h через extern.
 NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
 @implementation RSDataStore
@@ -87,14 +81,16 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 #pragma mark - Публичный API (по RSDataStore.h)
 
 + (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
-    [[RSDataStore sharedStore] fetchCatalogInternal:^(NSMutableArray *loaded, NSString *message) {
+    if (!completion) return;
+
+    [[RSDataStore sharedStore] fetchCatalogInternal:^(NSArray *loaded, NSString *message) {
         if (loaded) {
             completion(loaded, nil);
         } else {
+            NSString *msg = message ?: @"Не удалось загрузить каталог";
             NSError *err = [NSError errorWithDomain:@"RetroStore" code:1001
-                          userInfo:[NSDictionary dictionaryWithObject:
-                              (message ?: @"Не удалось загрузить каталог")
-                              forKey:NSLocalizedDescriptionKey]];
+                          userInfo:[NSDictionary dictionaryWithObject:msg
+                                                              forKey:NSLocalizedDescriptionKey]];
             completion(nil, err);
         }
     }];
@@ -117,11 +113,11 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 }
 
 - (NSArray *)categoryNames {
-    // Уникальные категории из каталога, в порядке появления
     NSMutableArray *names = [NSMutableArray array];
     for (NSDictionary *app in _apps) {
         NSString *cat = [app objectForKey:@"category"];
-        if (cat && cat.length > 0 && ![names containsObject:cat]) {
+        if ([cat isKindOfClass:[NSString class]] && cat.length > 0
+            && ![names containsObject:cat]) {
             [names addObject:cat];
         }
     }
@@ -135,7 +131,7 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     NSMutableArray *result = [NSMutableArray array];
     for (NSDictionary *app in _apps) {
         NSString *cat = [app objectForKey:@"category"];
-        if (cat && [cat isEqualToString:category]) {
+        if ([cat isKindOfClass:[NSString class]] && [cat isEqualToString:category]) {
             [result addObject:app];
         }
     }
@@ -144,8 +140,6 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
 #pragma mark - Нормализация ссылок
 
-// Полные http(s)-ссылки не трогаем (fixlinks.py уже всё разложил по GitFlic).
-// Относительные пути достраиваем на ASSETS_BASE (GitHub raw, запасной).
 - (NSString *)normalizedAssetURL:(NSString *)link {
     if (!link || link.length == 0) return nil;
 
@@ -163,42 +157,51 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     return [ASSETS_BASE stringByAppendingString:clean];
 }
 
-- (void)normalizeApps:(NSMutableArray *)apps {
-    for (NSMutableDictionary *app in apps) {
+// Готовит НОВЫЙ массив с НОВЫМИ мутабельными словарями.
+// Ничего не мутируем в исходных объектах — они могут быть неизменяемыми.
+- (NSMutableArray *)normalizeApps:(NSArray *)apps {
+    NSMutableArray *result = [NSMutableArray array];
+    if (![apps isKindOfClass:[NSArray class]]) return result;
+
+    for (id obj in apps) {
+        if (![obj isKindOfClass:[NSDictionary class]]) continue;
+
+        NSMutableDictionary *app = [NSMutableDictionary dictionaryWithDictionary:(NSDictionary *)obj];
 
         // Иконка: пустая -> плейсхолдер, относительная -> достраиваем
-        NSString *icon = [app objectForKey:@"icon"];
-        if (icon == nil || [icon stringByTrimmingCharactersInSet:
-            [NSCharacterSet whitespaceCharacterSet]].length == 0) {
-            [app setObject:PLACEHOLDER_URL forKey:@"icon"];
+        NSString *icon = app[@"icon"];
+        if (![icon isKindOfClass:[NSString class]] || icon.length == 0) {
+            app[@"icon"] = PLACEHOLDER_URL;
         } else {
             NSString *fixed = [self normalizedAssetURL:icon];
-            if (fixed) [app setObject:fixed forKey:@"icon"];
+            if (fixed) app[@"icon"] = fixed;
         }
 
         // Скриншоты: достраиваем относительные, битые выкидываем
         NSMutableArray *shots = [NSMutableArray array];
-        id rawShots = [app objectForKey:@"screenshots"];
+        id rawShots = app[@"screenshots"];
         if ([rawShots isKindOfClass:[NSArray class]]) {
-            for (NSString *s in rawShots) {
+            for (id s in (NSArray *)rawShots) {
                 if (![s isKindOfClass:[NSString class]]) continue;
                 NSString *fixed = [self normalizedAssetURL:s];
                 if (fixed) [shots addObject:fixed];
             }
         }
         if (shots.count > 0) {
-            [app setObject:shots forKey:@"screenshots"];
-        } else {
-            [app removeObjectForKey:@"screenshots"];
+            app[@"screenshots"] = shots;
         }
 
         // debUrl: прямые ссылки не трогаем, относительные достраиваем
-        NSString *deb = [app objectForKey:@"debUrl"];
-        if (deb && !([deb hasPrefix:@"http://"] || [deb hasPrefix:@"https://"])) {
+        NSString *deb = app[@"debUrl"];
+        if ([deb isKindOfClass:[NSString class]]
+            && !([deb hasPrefix:@"http://"] || [deb hasPrefix:@"https://"])) {
             NSString *fixed = [self normalizedAssetURL:deb];
-            if (fixed) [app setObject:fixed forKey:@"debUrl"];
+            if (fixed) app[@"debUrl"] = fixed;
         }
+
+        [result addObject:app];
     }
+    return result;
 }
 
 #pragma mark - Кэш
@@ -225,32 +228,40 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     if (!data) return nil;
 
     NSError *err = nil;
-    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&err];
+    // MutableContainers: элементы гарантированно мутабельные
+    id obj = [NSJSONSerialization JSONObjectWithData:data
+                                             options:NSJSONReadingMutableContainers
+                                               error:&err];
+    if (!obj) {
+        NSLog(@"[RSDataStore] кэш повреждён: %@", err);
+        return nil;
+    }
     if ([obj isKindOfClass:[NSMutableArray class]]) return obj;
     if ([obj isKindOfClass:[NSArray class]]) {
         return [NSMutableArray arrayWithArray:(NSArray *)obj];
     }
-    NSLog(@"[RSDataStore] кэш повреждён: %@", err);
     return nil;
 }
 
 #pragma mark - Уведомление контроллерам
 
 - (void)postCatalogUpdated {
+    NSLog(@"[RSDataStore] рассылаю уведомление о каталоге");
     [[NSNotificationCenter defaultCenter]
         postNotificationName:RSCatalogUpdatedNotification
                       object:nil];
+    NSLog(@"[RSDataStore] уведомление разослано");
 }
 
 #pragma mark - Загрузка каталога
 
-- (void)fetchCatalogInternal:(void (^)(NSMutableArray *, NSString *))completion {
+- (void)fetchCatalogInternal:(void (^)(NSArray *, NSString *))completion {
     [self fetchFromURL:CATALOG_URL isFallback:NO completion:completion];
 }
 
 - (void)fetchFromURL:(NSString *)urlString
           isFallback:(BOOL)isFallback
-          completion:(void (^)(NSMutableArray *, NSString *))completion {
+          completion:(void (^)(NSArray *, NSString *))completion {
 
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
@@ -275,8 +286,10 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
                                                         error:&err];
 
         if (err || !data) {
-            NSLog(@"[RSDataStore] ошибка запроса: %@",
-                  err.localizedDescription ?: @"нет данных");
+            NSLog(@"[RSDataStore] ошибка запроса: %@ (домен %@, код %ld)",
+                  err.localizedDescription ?: @"нет данных",
+                  err.domain ?: @"-",
+                  (long)err.code);
             [self handleFetchFailureWithFallback:isFallback completion:completion];
             return;
         }
@@ -291,24 +304,27 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
         }
 
         NSError *jsonErr = nil;
-        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonErr];
+        id obj = [NSJSONSerialization JSONObjectWithData:data
+                                                 options:NSJSONReadingMutableContainers
+                                                   error:&jsonErr];
         if (!obj) {
             NSLog(@"[RSDataStore] JSON не разобран: %@", jsonErr);
             [self handleFetchFailureWithFallback:isFallback completion:completion];
             return;
         }
 
-        NSMutableArray *apps = nil;
-        if ([obj isKindOfClass:[NSMutableArray class]]) apps = obj;
+        NSMutableArray *raw = nil;
+        if ([obj isKindOfClass:[NSMutableArray class]]) raw = obj;
         else if ([obj isKindOfClass:[NSArray class]])
-            apps = [NSMutableArray arrayWithArray:(NSArray *)obj];
+            raw = [NSMutableArray arrayWithArray:(NSArray *)obj];
 
+        NSMutableArray *apps = [self normalizeApps:raw];
         if (apps.count == 0) {
+            NSLog(@"[RSDataStore] каталог пуст или не распознан");
             [self handleFetchFailureWithFallback:isFallback completion:completion];
             return;
         }
 
-        [self normalizeApps:apps];
         [self saveCache:data];
 
         NSLog(@"[RSDataStore] каталог загружен: %lu приложений (источник: %@)",
@@ -316,14 +332,16 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
               isFallback ? @"GitHub" : @"GitFlic");
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            NSLog(@"[RSDataStore] main-queue: вызываю контроллер");
             [self postCatalogUpdated];
-            completion(apps, nil);
+            if (completion) completion(apps, nil);
+            NSLog(@"[RSDataStore] main-queue: контроллер отработал");
         });
     });
 }
 
 - (void)handleFetchFailureWithFallback:(BOOL)isFallback
-                            completion:(void (^)(NSMutableArray *, NSString *))completion {
+                            completion:(void (^)(NSArray *, NSString *))completion {
     if (!isFallback) {
         NSLog(@"[RSDataStore] GitFlic не ответил — пробуем GitHub (запасной)");
         [self fetchFromURL:FALLBACK_CATALOG_URL isFallback:YES completion:completion];
@@ -333,19 +351,25 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     }
 }
 
-- (void)completeWithCache:(void (^)(NSMutableArray *, NSString *))completion {
+- (void)completeWithCache:(void (^)(NSArray *, NSString *))completion {
     NSMutableArray *cached = [self loadCache];
-    if (cached && cached.count > 0) {
-        [self normalizeApps:cached];
+    NSMutableArray *apps = [self normalizeApps:cached];
+
+    if (apps.count > 0) {
         NSLog(@"[RSDataStore] показан кэш: %lu приложений",
-              (unsigned long)cached.count);
+              (unsigned long)apps.count);
         dispatch_async(dispatch_get_main_queue(), ^{
+            NSLog(@"[RSDataStore] main-queue: показываю кэш");
             [self postCatalogUpdated];
-            completion(cached, @"Нет связи — показан сохранённый каталог");
+            if (completion) completion(apps, @"Нет связи — показан сохранённый каталог");
+            NSLog(@"[RSDataStore] main-queue: кэш показан, контроллер отработал");
         });
     } else {
+        NSLog(@"[RSDataStore] кэша нет — отдаю пустой каталог");
         dispatch_async(dispatch_get_main_queue(), ^{
-            completion(nil, @"Нет связи и нет сохранённого каталога");
+            NSLog(@"[RSDataStore] main-queue: вызываю контроллер с пустым каталогом");
+            if (completion) completion([NSMutableArray array], @"Нет связи");
+            NSLog(@"[RSDataStore] main-queue: контроллер отработал");
         });
     }
 }
