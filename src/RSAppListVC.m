@@ -1,23 +1,22 @@
 #import "RSAppListVC.h"
-#import <UIKit/UIKit.h>
-#import <QuartzCore/QuartzCore.h>
 #import "RSAppDetailVC.h"
 #import "RSDataStore.h"
 #import "RSInstalled.h"
-
-#define kCellID @"RSAppCell"
+#import "RSTheme.h"
 
 @implementation RSAppListVC {
+    UITableView *_table;
     NSString *_category;
     NSArray *_apps;
-    UITableView *_table;
+    UILabel *_empty;
+    NSMutableDictionary *_pendingIcons; // какой URL ждёт каждая иконка
 }
 
 - (id)initWithCategory:(NSString *)category {
-    self = [super initWithNibName:nil bundle:nil];
+    self = [super init];
     if (self) {
         _category = [category retain];
-        self.title = category;
+        self.title = _category;
     }
     return self;
 }
@@ -27,193 +26,208 @@
     [_category release];
     [_apps release];
     [_table release];
+    [_empty release];
+    [_pendingIcons release];
     [super dealloc];
 }
 
+#pragma mark - Жизненный цикл
+
 - (void)loadView {
-    UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
-    v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    v.backgroundColor = [UIColor colorWithRed:0.93 green:0.94 blue:0.96 alpha:1.0];
-    self.view = v;
-    [v release];
-}
+    // ВАЖНО: не присваиваем alloc-объект напрямую в self.view —
+    // retain-сеттер оставит лишний retain навсегда (утечка).
+    UIView *root = [[UIView alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    self.view = root;
+    [root release];
 
-- (void)viewDidLoad {
-    [super viewDidLoad];
+    self.view.backgroundColor = [RSTheme pageBackground];
 
-    self.navigationItem.backBarButtonItem = [[[UIBarButtonItem alloc]
-        initWithTitle:@"Назад"
-        style:UIBarButtonItemStyleBordered
-        target:nil action:nil] autorelease];
+    _pendingIcons = [[NSMutableDictionary alloc] init];
 
-    _table = [[UITableView alloc] initWithFrame:self.view.bounds
-                                          style:UITableViewStylePlain];
-    _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    CGFloat w = [UIScreen mainScreen].bounds.size.width;
+    CGFloat h = [UIScreen mainScreen].bounds.size.height;
+
+    _table = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, w, h) style:UITableViewStylePlain];
     _table.delegate = self;
     _table.dataSource = self;
-    _table.separatorStyle = UITableViewCellSeparatorStyleNone;
-    _table.backgroundColor = [UIColor clearColor];
-    _table.contentInset = UIEdgeInsetsMake(8, 0, 8, 0);
+    _table.separatorColor = [UIColor colorWithRed:0.88 green:0.89 blue:0.91 alpha:1.0];
+    _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _table.backgroundView = nil; // иначе iOS 6 может нарисовать чёрное
+    _table.backgroundColor = [RSTheme pageBackground];
     [self.view addSubview:_table];
-    [_table release];
 
-    [self reloadApps];
+    _empty = [[UILabel alloc] initWithFrame:CGRectMake(0, 120, w, 60)];
+    _empty.textAlignment = NSTextAlignmentCenter;
+    _empty.textColor = [RSTheme secondaryText];
+    _empty.font = [UIFont systemFontOfSize:15];
+    _empty.hidden = YES;
+    [self.view addSubview:_empty];
 
-    // Каталог мог ещё докачаться — обновляем список, когда придёт
     [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(reloadApps)
-                                                 name:@"RSCatalogUpdated"
+                                             selector:@selector(catalogUpdated:)
+                                                 name:RSCatalogUpdatedNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(themeChanged:)
+                                                 name:RSThemeChangedNotification
                                                object:nil];
 }
 
-- (void)reloadApps {
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self refresh];
+}
+
+- (void)refresh {
+    RSDataStore *store = [RSDataStore sharedStore];
     [_apps release];
-    if (_category && _category.length > 0) {
-        _apps = [[[RSDataStore sharedStore] appsForCategory:_category] retain];
-    } else {
-        _apps = [[[RSDataStore sharedStore] allApps] retain];
-    }
+    _apps = [[store appsForCategory:_category] retain];
+
+    _empty.hidden = _apps.count > 0;
+    _empty.text = [NSString stringWithFormat:@"В категории «%@» пока пусто", _category];
     [_table reloadData];
 }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return (NSInteger)_apps.count;
+- (void)catalogUpdated:(NSNotification *)n {
+    [self refresh];
 }
 
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    return 92.0;
+- (void)themeChanged:(NSNotification *)n {
+    self.view.backgroundColor = [RSTheme pageBackground];
+    _table.backgroundColor = [RSTheme pageBackground];
+    _empty.textColor = [RSTheme secondaryText];
+    [_table reloadData];
 }
 
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:kCellID];
-    if (!cell) {
-        cell = [[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
-                                       reuseIdentifier:kCellID] autorelease];
+#pragma mark - Загрузка иконок без гонки
+
+// Картинку получает только тот элемент, который всё ещё ждёт именно этот URL.
+// При быстрой прокрутке ячейка уходит в переиспользование — без проверки
+// старый блок нарисовал бы чужую иконку.
+- (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
+    view.image = nil;
+    if (!urlString || urlString.length < 5) return;
+
+    NSValue *key = [NSValue valueWithNonretainedObject:view];
+    [_pendingIcons setObject:urlString forKey:key];
+
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        UIImage *img = RSImageForIcon(urlString);
+        if (!img) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSString *want = [_pendingIcons objectForKey:key];
+            if (!want || ![want isEqualToString:urlString]) return;
+            [_pendingIcons removeObjectForKey:key];
+            view.image = img;
+        });
+    });
+}
+
+#pragma mark - Таблица
+
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
+    return _apps.count;
+}
+
+- (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
+    return 76.0;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    static NSString *id_ = @"AppListCell";
+    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:id_];
+    if (cell == nil) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:id_];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
+        // На iOS 6 cell.backgroundColor у plain-ячеек не работает —
+        // только явный backgroundView
+        UIView *bg = [[UIView alloc] initWithFrame:cell.bounds];
+        bg.backgroundColor = [UIColor whiteColor];
+        bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        cell.backgroundView = bg;
+        [bg release];
         cell.backgroundColor = [UIColor clearColor];
 
-        UIView *card = [[UIView alloc] initWithFrame:CGRectMake(10, 6, 300, 80)];
-        card.tag = 100;
-        card.layer.cornerRadius = 10.0;
-        card.layer.masksToBounds = YES;
-        card.backgroundColor = [UIColor whiteColor];
-        [cell.contentView addSubview:card];
-        [card release];
-
-        UILabel *letter = [[UILabel alloc] initWithFrame:CGRectMake(12, 12, 56, 56)];
-        letter.tag = 101;
-        letter.backgroundColor = [UIColor colorWithRed:0.13 green:0.42 blue:0.83 alpha:1.0];
-        letter.textColor = [UIColor whiteColor];
-        letter.font = [UIFont boldSystemFontOfSize:30];
-        letter.textAlignment = NSTextAlignmentCenter;
-        letter.layer.cornerRadius = 12.0;
-        letter.layer.masksToBounds = YES;
-        [card addSubview:letter];
-        [letter release];
-
-        UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(12, 12, 56, 56)];
-        icon.tag = 102;
-        icon.layer.cornerRadius = 12.0;
+        UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(12, 12, 52, 52)];
+        icon.tag = 1;
+        icon.layer.cornerRadius = 11.0;
         icon.clipsToBounds = YES;
-        [card addSubview:icon];
+        icon.backgroundColor = [UIColor colorWithWhite:0.88 alpha:1.0];
+        [cell.contentView addSubview:icon];
         [icon release];
 
-        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(80, 10, 210, 20)];
-        name.tag = 103;
+        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(76, 12, 170, 20)];
+        name.tag = 2;
         name.font = [UIFont boldSystemFontOfSize:16];
-        name.textColor = [UIColor colorWithWhite:0.15 alpha:1.0];
         name.backgroundColor = [UIColor clearColor];
-        [card addSubview:name];
+        [cell.contentView addSubview:name];
         [name release];
 
-        UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(80, 31, 210, 16)];
-        meta.tag = 104;
+        UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(76, 34, 170, 16)];
+        meta.tag = 3;
         meta.font = [UIFont systemFontOfSize:12];
-        meta.textColor = [UIColor colorWithWhite:0.45 alpha:1.0];
+        meta.textColor = [UIColor grayColor];
         meta.backgroundColor = [UIColor clearColor];
-        [card addSubview:meta];
+        [cell.contentView addSubview:meta];
         [meta release];
 
-        UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(80, 49, 210, 24)];
-        desc.tag = 105;
-        desc.font = [UIFont systemFontOfSize:12];
-        desc.textColor = [UIColor colorWithWhite:0.4 alpha:1.0];
-        desc.backgroundColor = [UIColor clearColor];
-        desc.numberOfLines = 2;
-        desc.lineBreakMode = NSLineBreakByWordWrapping;
-        [card addSubview:desc];
-        [desc release];
-
-        UILabel *inst = [[UILabel alloc] initWithFrame:CGRectMake(196, 52, 96, 22)];
-        inst.tag = 106;
-        inst.font = [UIFont boldSystemFontOfSize:11];
-        inst.textColor = [UIColor colorWithRed:0.2 green:0.65 blue:0.3 alpha:1.0];
+        // «УСТАНОВЛЕНО» — по факту наличия бандла в /Applications,
+        // а не по остаткам в installed.plist
+        UILabel *inst = [[UILabel alloc] initWithFrame:CGRectMake(76, 54, 170, 14)];
+        inst.tag = 4;
+        inst.font = [UIFont boldSystemFontOfSize:10];
+        inst.textColor = [UIColor colorWithRed:0.2 green:0.6 blue:0.25 alpha:1.0];
         inst.backgroundColor = [UIColor clearColor];
-        inst.textAlignment = NSTextAlignmentRight;
-        inst.hidden = YES;
-        [card addSubview:inst];
+        [cell.contentView addSubview:inst];
         [inst release];
+
+        // Версия справа
+        UILabel *ver = [[UILabel alloc] initWithFrame:CGRectMake(cell.bounds.size.width - 78, 14, 66, 16)];
+        ver.tag = 5;
+        ver.font = [UIFont systemFontOfSize:12];
+        ver.textColor = [UIColor colorWithRed:0.55 green:0.57 blue:0.60 alpha:1.0];
+        ver.textAlignment = NSTextAlignmentRight;
+        ver.backgroundColor = [UIColor clearColor];
+        ver.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+        [cell.contentView addSubview:ver];
+        [ver release];
     }
 
-    NSDictionary *app = [_apps objectAtIndex:indexPath.row];
-    [self fillCard:cell withApp:app];
+    NSDictionary *app = [_apps objectAtIndex:ip.row];
+
+    UIImageView *icon = (UIImageView *)[cell.contentView viewWithTag:1];
+    UILabel *name = (UILabel *)[cell.contentView viewWithTag:2];
+    UILabel *meta = (UILabel *)[cell.contentView viewWithTag:3];
+    UILabel *inst = (UILabel *)[cell.contentView viewWithTag:4];
+    UILabel *ver = (UILabel *)[cell.contentView viewWithTag:5];
+
+    name.text = [app objectForKey:@"name"];
+    name.textColor = [RSTheme primaryText];
+
+    meta.text = [NSString stringWithFormat:@"%@ · %@",
+                 [app objectForKey:@"category"], [app objectForKey:@"size"]];
+
+    NSString *instVer = RSInstalledVersionForApp(app);
+    if (instVer && !RSBundleReallyInstalled(app)) instVer = nil;
+    inst.hidden = (instVer == nil);
+    inst.text = @"УСТАНОВЛЕНО";
+
+    ver.text = instVer ? instVer : [app objectForKey:@"version"];
+    if (!ver.text || ver.text.length == 0) ver.text = @"";
+
+    [self loadImage:[app objectForKey:@"icon"] intoView:icon];
+
     return cell;
 }
 
-- (void)fillCard:(UITableViewCell *)cell withApp:(NSDictionary *)app {
-    UIView *card = (UIView *)[cell.contentView viewWithTag:100];
-    UILabel *letter = (UILabel *)[card viewWithTag:101];
-    UIImageView *icon = (UIImageView *)[card viewWithTag:102];
-    UILabel *name = (UILabel *)[card viewWithTag:103];
-    UILabel *meta = (UILabel *)[card viewWithTag:104];
-    UILabel *desc = (UILabel *)[card viewWithTag:105];
-    UILabel *inst = (UILabel *)[card viewWithTag:106];
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
 
-    NSString *appname = [app objectForKey:@"name"];
-    if (!appname) appname = @"";
-
-    name.text = appname;
-    meta.text = [NSString stringWithFormat:@"%@ · %@",
-                 [app objectForKey:@"version"] ?: @"1.0",
-                 [app objectForKey:@"size"] ?: @"—"];
-    desc.text = [app objectForKey:@"desc"] ?: @"";
-
-    NSString *instVer = RSInstalledVersionForApp(app);
-    if (instVer) {
-        inst.text = @"УСТАНОВЛЕНО";
-        inst.hidden = NO;
-    } else {
-        inst.hidden = YES;
-    }
-
-    icon.image = nil;
-    letter.hidden = NO;
-    letter.text = (appname.length > 0)
-        ? [[appname substringToIndex:1] uppercaseString]
-        : @"?";
-
-    NSString *iconUrl = [app objectForKey:@"icon"];
-    if (iconUrl && iconUrl.length > 5) {
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            UIImage *img = RSImageForIcon(iconUrl);
-            RSLogLine([NSString stringWithFormat:@"иконка %@: %@", appname, img ? @"загрузилась" : @"НЕ загрузилась"]);
-            if (img) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    icon.image = img;
-                    letter.hidden = YES;
-                });
-            }
-        });
-    }
-}
-
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
-
-    NSDictionary *app = [_apps objectAtIndex:indexPath.row];
-    RSAppDetailVC *vc = [[RSAppDetailVC alloc] initWithApp:app];
-    [self.navigationController pushViewController:vc animated:YES];
-    [vc release];
+    NSDictionary *app = [_apps objectAtIndex:ip.row];
+    RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
+    [self.navigationController pushViewController:detail animated:YES];
+    [detail release];
 }
 
 @end

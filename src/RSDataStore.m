@@ -1,13 +1,13 @@
-// RSDataStore.m
 #import "RSDataStore.h"
-#import "RSTheme.h"
+#import "RSInstalled.h"
 
 NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
-// Основной источник — raw.githubusercontent (без редиректов и лимитов)
-#define CATALOG_URL @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
-// Запасной — твой сайт на uCoz (HTTP работает, редирект отключён)
-#define CATALOG_URL_MIRROR @"http://funn-rom.my1.ru/apps/apps.json"
+// ОСНОВНОЙ источник — твой сайт на uCoz по HTTP. GitHub на устройстве
+// недоступен в принципе: он требует TLS 1.2, а iOS 6 умеет только TLS 1.0.
+#define CATALOG_URL @"http://funn-rom.my1.ru/apps/apps.json"
+// Запасной — GitHub (сработает на Mac-сборке, на устройстве всегда мёртв)
+#define CATALOG_URL_GITHUB @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
 // Локальный кэш каталога на телефоне
 #define CATALOG_DATA @"/var/mobile/Library/Caches/retrostore_catalog.json"
 
@@ -33,6 +33,7 @@ static NSData *RSFetchURL(NSString *urlString) {
 
     if (!data) {
         NSLog(@"RSDataStore: запрос %@ провалился: %@", urlString, err.localizedDescription);
+        RSLogLine([NSString stringWithFormat:@"RSDataStore: %@ провалился: %@", urlString, err.localizedDescription]);
     } else {
         NSInteger status = 0;
         if ([resp isKindOfClass:[NSHTTPURLResponse class]]) {
@@ -40,6 +41,8 @@ static NSData *RSFetchURL(NSString *urlString) {
         }
         NSLog(@"RSDataStore: запрос %@ OK, байт: %u, статус: %d",
               urlString, (unsigned)data.length, (int)status);
+        RSLogLine([NSString stringWithFormat:@"RSDataStore: %@ OK, байт: %u, статус: %d",
+                   urlString, (unsigned)data.length, (int)status]);
     }
     return data;
 }
@@ -75,7 +78,8 @@ static NSData *RSFetchURL(NSString *urlString) {
 
 #pragma mark - Заливка каталога в стор
 
-// Заполняет данные и дёргает уведомление — UI обновится сам.
+// Заполняет данные и дёргает РОВНО ОДНО уведомление — раньше каждый из
+// двух сеттеров дёргал своё, и экран перерисовывался дважды с пересборкой слайдера.
 - (void)applyCatalog:(NSArray *)normalizedApps {
     NSArray *featured = nil;
     if (normalizedApps.count > 0) {
@@ -85,11 +89,20 @@ static NSData *RSFetchURL(NSString *urlString) {
         featured = [NSArray array];
     }
 
-    [self setAllApps:normalizedApps];
-    [self setFeaturedApps:featured];
+    [_allApps release];
+    _allApps = [normalizedApps mutableCopy];
+    if (!_allApps) _allApps = [[NSMutableArray alloc] init];
+
+    [_featuredApps release];
+    _featuredApps = [featured mutableCopy];
+    if (!_featuredApps) _featuredApps = [[NSMutableArray alloc] init];
 
     NSLog(@"RSDataStore: каталог применён, всего: %u, в слайдере: %u",
           (unsigned)normalizedApps.count, (unsigned)featured.count);
+    RSLogLine([NSString stringWithFormat:@"RSDataStore: каталог применён, всего: %u, в слайдере: %u",
+               (unsigned)normalizedApps.count, (unsigned)featured.count]);
+
+    [[NSNotificationCenter defaultCenter] postNotificationName:RSCatalogUpdatedNotification object:self];
 }
 
 #pragma mark - Сеттеры
@@ -101,7 +114,6 @@ static NSData *RSFetchURL(NSString *urlString) {
         if (!_featuredApps) {
             _featuredApps = [[NSMutableArray alloc] init];
         }
-        [[NSNotificationCenter defaultCenter] postNotificationName:RSCatalogUpdatedNotification object:self];
     }
 }
 
@@ -112,7 +124,6 @@ static NSData *RSFetchURL(NSString *urlString) {
         if (!_allApps) {
             _allApps = [[NSMutableArray alloc] init];
         }
-        [[NSNotificationCenter defaultCenter] postNotificationName:RSCatalogUpdatedNotification object:self];
     }
 }
 
@@ -178,14 +189,34 @@ static NSData *RSFetchURL(NSString *urlString) {
         if (!size || size.length == 0) size = @"54 МБ";
         [app setObject:size forKey:@"size"];
 
+        // Относительные пути картинок ведём на uCoz (HTTP): GitHub на iOS 6
+        // недоступен из-за TLS. Полные ссылки оставляем как есть — их
+        // RSImageForIcon сам перезеркалит на uCoz при неудаче.
         NSString *icon = [app objectForKey:@"icon"];
         if (icon && icon.length > 0) {
             if (![icon hasPrefix:@"http"]) {
-                icon = [@"https://raw.githubusercontent.com/Funn1/retrostore-web/main/" stringByAppendingString:icon];
+                if ([icon hasPrefix:@"/"]) icon = [icon substringFromIndex:1];
+                icon = [@"http://funn-rom.my1.ru/" stringByAppendingString:icon];
             }
             [app setObject:icon forKey:@"icon"];
         } else {
-            [app setObject:@"https://raw.githubusercontent.com/Funn1/retrostore-web/main/placeholder.png" forKey:@"icon"];
+            [app setObject:@"http://funn-rom.my1.ru/placeholder.png" forKey:@"icon"];
+        }
+
+        // Скриншоты — та же история, что с иконкой: относительные пути
+        // приводим к uCoz, иначе на устройстве они не загрузятся
+        NSArray *shots = [app objectForKey:@"screenshots"];
+        if ([shots isKindOfClass:[NSArray class]] && shots.count > 0) {
+            NSMutableArray *fixed = [NSMutableArray array];
+            for (NSString *s in shots) {
+                if (![s isKindOfClass:[NSString class]] || s.length == 0) continue;
+                if (![s hasPrefix:@"http"]) {
+                    NSString *t = [s hasPrefix:@"/"] ? [s substringFromIndex:1] : s;
+                    s = [@"http://funn-rom.my1.ru/" stringByAppendingString:t];
+                }
+                [fixed addObject:s];
+            }
+            [app setObject:fixed forKey:@"screenshots"];
         }
 
         NSString *desc = [app objectForKey:@"desc"];
@@ -232,17 +263,20 @@ static NSData *RSFetchURL(NSString *urlString) {
 }
 
 + (void)fetchRemoteCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
-    // Порядок: сначала GitHub, потом uCoz
+    // Порядок: сначала uCoz (HTTP — единственное, что открывается на iOS 6),
+    // потом GitHub (для Mac-сборки)
     NSData *data = RSFetchURL(CATALOG_URL);
     if (!data) {
-        NSLog(@"RSDataStore: GitHub не сработал, пробуем зеркало на uCoz");
-        data = RSFetchURL(CATALOG_URL_MIRROR);
+        NSLog(@"RSDataStore: uCoz не сработал, пробуем GitHub");
+        RSLogLine(@"RSDataStore: uCoz не сработал, пробуем GitHub");
+        data = RSFetchURL(CATALOG_URL_GITHUB);
     }
 
     if (data) {
         // Показываем начало ответа — сразу видно, JSON это или HTML-страница
         NSString *head = [[NSString alloc] initWithData:[data subdataWithRange:NSMakeRange(0, MIN(120, data.length))] encoding:NSUTF8StringEncoding];
         NSLog(@"RSDataStore: начало ответа: %@", head);
+        RSLogLine([NSString stringWithFormat:@"RSDataStore: начало ответа: %@", head]);
         [head release];
 
         NSError *err = nil;
@@ -262,6 +296,7 @@ static NSData *RSFetchURL(NSString *urlString) {
             return;
         } else {
             NSLog(@"RSDataStore: JSON не разобрался: %@ (скорее всего, сервер отдал HTML)", err);
+            RSLogLine([NSString stringWithFormat:@"RSDataStore: JSON не разобрался: %@ (сервер отдал HTML?)", err]);
         }
     }
 

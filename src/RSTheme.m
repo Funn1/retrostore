@@ -20,9 +20,12 @@ static NSString * const RSFlatKey = @"rs_theme_flat";
 }
 
 + (UIColor *)pageBackground {
+    // ВАЖНО: не groupTableViewBackgroundColor! На plain-таблицах iOS 6
+    // этот цвет рендерится ЧЁРНЫМ. Явный светло-серый — безопасен и близок
+    // к каноничному фону списков iOS 6.
     return [self isModern]
         ? [UIColor colorWithRed:0.95 green:0.96 blue:0.98 alpha:1.0]
-        : [UIColor groupTableViewBackgroundColor]; // каноничный серый iOS 6
+        : [UIColor colorWithRed:0.94 green:0.94 blue:0.96 alpha:1.0];
 }
 
 + (UIColor *)primaryText {

@@ -1,4 +1,4 @@
 #import <UIKit/UIKit.h>
 
-@interface RSThemePickerVC : UIViewController
+@interface RSThemePickerVC : UITableViewController
 @end

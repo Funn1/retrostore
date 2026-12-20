@@ -2,6 +2,7 @@
 #import "RSDataStore.h"
 #import "RSAppDetailVC.h"
 #import "RSTheme.h"
+#import "RSInstalled.h"
 
 #pragma mark - Кэш картинок (общий для всех списков)
 
@@ -16,7 +17,7 @@ static UIImage *RSHomeCachedImage(NSString *urlString) {
         if (cached) return cached;
     }
 
-    NSData *data = [NSData dataWithContentsOfURL:[NSURL URLWithString:urlString]];
+    NSData *data = RSFetchNSData(urlString, 6.0);
     UIImage *img = [UIImage imageWithData:data];
     if (img) {
         @synchronized (RSHomeImageCache) {
@@ -101,9 +102,10 @@ static UIColor *RSNavIconColor(void) {
     _table.dataSource = self;
     _table.separatorColor = [UIColor colorWithRed:0.88 green:0.89 blue:0.91 alpha:1.0];
     _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _table.backgroundView = nil; // иначе iOS 6 может нарисовать чёрное
     _table.backgroundColor = [RSTheme pageBackground];
     [self.view addSubview:_table];
-    [_table release];
+    [_table release]; // дальше таблицу держит self.view
 
     // Шапка со слайдером — владеем ею сами, таблице только отдаём показывать
     _header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 210)];
@@ -147,7 +149,7 @@ static UIColor *RSNavIconColor(void) {
     _empty.textColor = [RSTheme secondaryText];
     _empty.hidden = YES;
     [self.view addSubview:_empty];
-    [_empty release];
+    [_empty release]; // дальше надпись держит self.view
 
     [self updateBarButtons];
 
@@ -160,6 +162,22 @@ static UIColor *RSNavIconColor(void) {
                                                  name:RSThemeChangedNotification
                                                object:nil];
     [self refresh];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_timer invalidate];
+    [_timer release];
+    // ВАЖНО: _table и _empty здесь НЕ освобождаем — их release уже был
+    // в viewDidLoad, повторный приводил к over-release и крашу.
+    [_header release];
+    [_searchHeader release];
+    [_search release];
+    [_featured release];
+    [_list release];
+    [_filtered release];
+    [_pendingIcons release];
+    [super dealloc];
 }
 
 // Кнопки шапки пересоздаются в стиле активной темы — вызывается и на старте, и на смене темы
@@ -225,6 +243,8 @@ static UIColor *RSNavIconColor(void) {
     [_list release];
     _list = [[store allApps] retain];
 
+    // При открытом поиске надпись «Загрузка каталога…» не показываем —
+    // её состояние управляется только из refilter
     if (!_searching) {
         _empty.text = @"Загрузка каталога…";
         _empty.hidden = _list.count > 0;
@@ -235,7 +255,10 @@ static UIColor *RSNavIconColor(void) {
     _slider.frame = CGRectMake(0, 0, w, 180);
     _dots.frame = CGRectMake(0, 182, w, 20);
     _slider.contentSize = CGSizeMake(w * _featured.count, 180);
-    for (UIView *v in [_slider subviews]) [v removeFromSuperview];
+    NSArray *old = [[_slider subviews] copy];
+	for (UIView *v in old) [v removeFromSuperview];
+	[old release];
+
 
     for (int i = 0; i < (int)_featured.count; i++) {
         NSDictionary *app = [_featured objectAtIndex:i];
@@ -365,8 +388,8 @@ static UIColor *RSNavIconColor(void) {
     _searching = NO;
     _search.text = @"";
     _table.tableHeaderView = _header;
-    _empty.hidden = _list.count > 0;
     _empty.text = @"Загрузка каталога…";
+    _empty.hidden = _list.count > 0;
     [_table reloadData];
 }
 
@@ -389,8 +412,10 @@ static UIColor *RSNavIconColor(void) {
 
     if (_searching) {
         if (_filtered.count == 0) {
-            _empty.text = @"Ничего не найдено";
-            _empty.hidden = NO;
+            // Пустая строка поиска — это не «ничего не найдено»,
+            // пользователь просто ещё не начал печатать
+            _empty.text = (q.length > 0) ? @"Ничего не найдено" : @"";
+            _empty.hidden = (q.length == 0);
         } else {
             _empty.hidden = YES;
         }
@@ -427,8 +452,15 @@ static UIColor *RSNavIconColor(void) {
     if (cell == nil) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:id_];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
+        // На iOS 6 cell.backgroundColor у plain-ячеек не работает —
+        // только явный backgroundView
+        UIView *bg = [[UIView alloc] initWithFrame:cell.bounds];
+        bg.backgroundColor = [UIColor whiteColor];
+        bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        cell.backgroundView = bg;
+        [bg release];
         cell.backgroundColor = [UIColor clearColor];
-        cell.backgroundView = nil;
 
         UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(12, 12, 52, 52)];
         icon.tag = 1;
@@ -456,7 +488,6 @@ static UIColor *RSNavIconColor(void) {
         UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(76, 54, 150, 14)];
         cat.tag = 4;
         cat.font = [UIFont systemFontOfSize:12];
-        cat.textColor = [RSTheme accentColor];
         cat.backgroundColor = [UIColor clearColor];
         [cell.contentView addSubview:cat];
         [cat release];
@@ -470,8 +501,10 @@ static UIColor *RSNavIconColor(void) {
     UILabel *cat = (UILabel *)[cell.contentView viewWithTag:4];
 
     name.text = [app objectForKey:@"name"];
+    name.textColor = [RSTheme primaryText];
     meta.text = [NSString stringWithFormat:@"%@ · %@", [app objectForKey:@"category"], [app objectForKey:@"size"]];
     cat.text = [app objectForKey:@"category"];
+    cat.textColor = [RSTheme accentColor];
 
     [self loadImage:[app objectForKey:@"icon"] intoView:icon];
 

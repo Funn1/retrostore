@@ -48,12 +48,12 @@
 
 #pragma mark - Иконки категорий
 
-// Отдельные иконки для категорий: лежат в папке cats репозитория.
-// Файла нет — остаётся эмодзи, ничего не ломается.
+// Иконки лежат на uCoz (HTTP): GitHub на iOS 6 недоступен из-за TLS.
+// Файла на сайте нет — остаётся эмодзи, ничего не ломается.
 - (NSString *)iconURLForCategory:(NSString *)cat {
     NSString *file = nil;
 
-    if ([cat isEqualToString:@"Игры"])         file = @"Games.png";
+    if ([cat isEqualToString:@"Игры"])              file = @"Games.png";
     else if ([cat isEqualToString:@"Приложения"])   file = @"Apps.png";
     else if ([cat isEqualToString:@"Другое"])       file = @"Other.png";
     else if ([cat isEqualToString:@"Аркады"])       file = @"Arcade.png";
@@ -74,8 +74,7 @@
     else if ([cat isEqualToString:@"Твики"])        file = @"Tweaks.png";
 
     if (!file) return nil;
-    return [NSString stringWithFormat:
-            @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/cats/%@", file];
+    return [NSString stringWithFormat:@"http://funn-rom.my1.ru/cats/%@", file];
 }
 
 #pragma mark - Жизненный цикл
@@ -117,6 +116,7 @@
     _table.delegate = self;
     _table.dataSource = self;
     _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _table.backgroundView = nil; // иначе iOS 6 рисует чёрный фон
     _table.backgroundColor = [RSTheme pageBackground];
     _table.separatorColor = [RSTheme isModern]
         ? [UIColor colorWithRed:0.85 green:0.86 blue:0.88 alpha:1.0]
@@ -258,6 +258,14 @@
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:id_];
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
 
+        // На iOS 6 cell.backgroundColor не работает — только backgroundView
+        UIView *bg = [[UIView alloc] initWithFrame:cell.bounds];
+        bg.backgroundColor = [UIColor whiteColor];
+        bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        cell.backgroundView = bg;
+        [bg release];
+        cell.backgroundColor = [UIColor clearColor];
+
         UIImageView *badge = [[UIImageView alloc] initWithFrame:CGRectMake(14, 14, 32, 32)];
         badge.tag = 9;
         badge.layer.cornerRadius = 8.0;
@@ -296,9 +304,6 @@
     title.text = cat;
     title.textColor = [RSTheme primaryText];
 
-    // Ячейки остаются белыми в обеих темах — это норма для списков;
-    // фон вокруг таблицы задаёт pageBackground (серый iOS 6 или светлый Flat)
-    cell.backgroundColor = [UIColor whiteColor];
     cell.detailTextLabel.textColor = [RSTheme secondaryText];
 
     int count;
@@ -309,7 +314,7 @@
     }
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%d", count];
 
-    // Своя иконка категории из папки cats. Не загрузилась — остаётся эмодзи.
+    // Своя иконка категории с uCoz. Не загрузилась — остаётся эмодзи.
     NSString *iconUrl = [self iconURLForCategory:cat];
     if (iconUrl) {
         NSString *catName = cat;

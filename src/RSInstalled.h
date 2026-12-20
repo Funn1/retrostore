@@ -47,30 +47,137 @@ __attribute__((unused)) static BOOL RSVersionsSame(NSString *a, NSString *b) {
     return YES;
 }
 
-// Картинка по ссылке: сначала оригинал, при неудаче — зеркало jsDelivr.
-// raw: .../user/repo/branch/path  ->  jsDelivr: .../gh/user/repo@branch/path
+// Загрузка данных по ссылке с явным таймаутом (dataWithContentsOfURL
+// по умолчанию висит до 60 секунд — при недоступных зеркалах это фризило UI-поток).
+__attribute__((unused)) static NSData *RSFetchNSData(NSString *urlString, NSTimeInterval timeout) {
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) return nil;
+
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    [req setTimeoutInterval:timeout];
+    [req setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+
+    NSURLResponse *resp = nil;
+    NSError *err = nil;
+    return [NSURLConnection sendSynchronousRequest:req returningResponse:&resp error:&err];
+}
+
+// Хвост пути внутри репозитория: всё, что после имени репозитория и ветки.
+// raw:      .../Funn1/retrostore-web/main/<хвост>
+// jsDelivr: .../gh/Funn1/retrostore-web@main/<хвост>
+__attribute__((unused)) static NSString *RSRepoTailForURL(NSString *urlString) {
+    NSString *after = nil;
+
+    NSRange r = [urlString rangeOfString:@"raw.githubusercontent.com/Funn1/retrostore-web/"];
+    if (r.location != NSNotFound) {
+        after = [urlString substringFromIndex:NSMaxRange(r)];
+    }
+
+    if (!after) {
+        NSRange jd = [urlString rangeOfString:@"cdn.jsdelivr.net/gh/Funn1/retrostore-web@"];
+        if (jd.location != NSNotFound) {
+            after = [urlString substringFromIndex:NSMaxRange(jd)];
+        }
+    }
+
+    if (!after) return nil;
+
+    NSRange br = [after rangeOfString:@"/"];
+    if (br.location == NSNotFound) return nil;
+    return [after substringFromIndex:NSMaxRange(br)];
+}
+
+#pragma mark - Общий кэш картинок
+
+// Один кэш на всё приложение: списки и категории перестают перекачивать
+// одни и те же иконки при каждом reloadData и прокрутке
+static NSMutableDictionary *RSImageCache = nil;
+
+static void RSImageCachePut(NSString *key, UIImage *img) {
+    if (!RSImageCache) RSImageCache = [[NSMutableDictionary alloc] init];
+    @synchronized (RSImageCache) {
+        [RSImageCache setObject:img forKey:key];
+    }
+}
+
+static UIImage *RSImageCacheGet(NSString *key) {
+    if (!RSImageCache) return nil;
+    @synchronized (RSImageCache) {
+        return [RSImageCache objectForKey:key];
+    }
+}
+
+// Картинка по ссылке. Порядок попыток:
+//  1. кэш
+//  2. адрес как есть
+//  3. если это GitHub/jsDelivr — зеркало на funn-rom.my1.ru (HTTP, единственный
+//     транспорт, который iOS 6 способна открыть: GitHub требует TLS 1.2,
+//     а iOS 6 умеет только TLS 1.0)
+//  4. jsDelivr (для Mac-сборки)
+//  5. если адрес был на funn-rom.my1.ru — обратное зеркало на GitHub raw
+// Успешная картинка любого зеркала кэшируется под исходным адресом.
 __attribute__((unused)) static UIImage *RSImageForIcon(NSString *urlString) {
     if (!urlString || urlString.length < 5) return nil;
 
-    UIImage *img = [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:urlString]]];
-    if (img) return img;
+    UIImage *cached = RSImageCacheGet(urlString);
+    if (cached) return cached;
 
-    NSRange r = [urlString rangeOfString:@"raw.githubusercontent.com/"];
-    if (r.location == NSNotFound) return nil;
+    UIImage *img = [UIImage imageWithData:RSFetchNSData(urlString, 6.0)];
+    if (img) {
+        RSImageCachePut(urlString, img);
+        return img;
+    }
 
-    NSString *rest = [urlString substringFromIndex:NSMaxRange(r)];
-    NSArray *parts = [rest componentsSeparatedByString:@"/"];
-    // parts: ПОЛЬЗОВАТЕЛЬ / РЕПО / ВЕТКА / путь
-    if (parts.count < 4) return nil;
+    NSString *tail = RSRepoTailForURL(urlString);
+    if (tail) {
+        NSString *u = [NSString stringWithFormat:@"http://funn-rom.my1.ru/%@", tail];
+        img = [UIImage imageWithData:RSFetchNSData(u, 6.0)];
+        if (img) {
+            RSImageCachePut(urlString, img);
+            return img;
+        }
 
-    NSMutableArray *pathParts = [NSMutableArray array];
-    for (NSUInteger i = 3; i < parts.count; i++) [pathParts addObject:[parts objectAtIndex:i]];
-    if (pathParts.count == 0) return nil;
+        NSString *jd = [NSString stringWithFormat:@"https://cdn.jsdelivr.net/gh/Funn1/retrostore-web@main/%@", tail];
+        img = [UIImage imageWithData:RSFetchNSData(jd, 6.0)];
+        if (img) {
+            RSImageCachePut(urlString, img);
+            return img;
+        }
+        return nil;
+    }
 
-    NSString *mirror = [NSString stringWithFormat:@"https://cdn.jsdelivr.net/gh/%@/%@@%@/%@",
-                        [parts objectAtIndex:0],
-                        [parts objectAtIndex:1],
-                        [parts objectAtIndex:2],
-                        [pathParts componentsJoinedByString:@"/"]];
-    return [UIImage imageWithData:[NSData dataWithContentsOfURL:[NSURL URLWithString:mirror]]];
+    NSRange uc = [urlString rangeOfString:@"funn-rom.my1.ru/"];
+    if (uc.location != NSNotFound) {
+        NSString *tail2 = [urlString substringFromIndex:uc.location + uc.length];
+        NSString *g = [NSString stringWithFormat:@"https://raw.githubusercontent.com/Funn1/retrostore-web/main/%@", tail2];
+        img = [UIImage imageWithData:RSFetchNSData(g, 6.0)];
+        if (img) {
+            RSImageCachePut(urlString, img);
+            return img;
+        }
+
+        NSString *jd2 = [NSString stringWithFormat:@"https://cdn.jsdelivr.net/gh/Funn1/retrostore-web@main/%@", tail2];
+        img = [UIImage imageWithData:RSFetchNSData(jd2, 6.0)];
+        if (img) RSImageCachePut(urlString, img);
+        return img;
+    }
+
+    return nil;
+}
+
+__attribute__((unused)) static BOOL RSBundleReallyInstalled(NSDictionary *app) {
+    NSString *bid = [app objectForKey:@"bundleId"];
+    if (!bid || bid.length == 0) bid = [app objectForKey:@"bundle"];
+    NSString *name = [app objectForKey:@"name"];
+    NSString *dir = nil;
+
+    if (bid && bid.length > 0) {
+        dir = [NSString stringWithFormat:@"/Applications/%@.app", bid];
+        if ([[NSFileManager defaultManager] fileExistsAtPath:dir]) return YES;
+    }
+    if (name && name.length > 0) {
+        dir = [NSString stringWithFormat:@"/Applications/%@.app", name];
+        return [[NSFileManager defaultManager] fileExistsAtPath:dir];
+    }
+    return NO;
 }

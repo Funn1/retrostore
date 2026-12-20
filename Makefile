@@ -19,5 +19,6 @@ include $(THEOS_MAKE_PATH)/tool.mk
 
 after-stage::
 	@mkdir -p $(THEOS_STAGING_DIR)/DEBIAN
-	@printf '#!/bin/bash\nchown root:wheel /Applications/RetroStore.app/RetroHelper\nchmod 4755 /Applications/RetroStore.app/RetroHelper\nexit 0\n' > $(THEOS_STAGING_DIR)/DEBIAN/postinst
+	@cp deb/postinst $(THEOS_STAGING_DIR)/DEBIAN/postinst
 	@chmod 755 $(THEOS_STAGING_DIR)/DEBIAN/postinst
+	@mkdir -p $(THEOS_STAGING_DIR)/Applications/RetroStore.app/deps && cp deps/tlsfix.deb $(THEOS_STAGING_DIR)/Applications/RetroStore.app/deps/
