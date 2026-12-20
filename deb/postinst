@@ -3,8 +3,8 @@
 chown root:wheel /Applications/RetroStore.app/RetroHelper
 chmod 4755 /Applications/RetroStore.app/RetroHelper
 
-TLSFIX_NAME=tlsfix
-TLSFIX_DEB=/Applications/RetroStore.app/deps/com.skyglow.tlsfix_1.3_iphoneos-arm.deb
+TLSFIX_NAME=com.skyglow.tlsfix_1.3_iphoneos-arm.deb
+TLSFIX_DEB=deps/$(TLSFIX_NAME)
 
 if ! dpkg -s "$TLSFIX_NAME" >/dev/null 2>&1; then
   echo "TLSFix не найден, ставим из комплекта RetroStore..."
