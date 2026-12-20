@@ -3,11 +3,9 @@
 
 NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
-// ОСНОВНОЙ источник — твой сайт на uCoz по HTTP. GitHub на устройстве
-// недоступен в принципе: он требует TLS 1.2, а iOS 6 умеет только TLS 1.0.
-#define CATALOG_URL @"http://funn-rom.my1.ru/apps/apps.json"
+// ОСНОВНОЙ источник — GitHub
 // Запасной — GitHub (сработает на Mac-сборке, на устройстве всегда мёртв)
-#define CATALOG_URL_GITHUB @"https://raw.githubusercontent.com/Funn1/retrostore-web/main/apps.json"
+#define CATALOG_URL_GITHUB @"https://github.com/Funn1/retrostore-web/blob/main/apps.json"
 // Локальный кэш каталога на телефоне
 #define CATALOG_DATA @"/var/mobile/Library/Caches/retrostore_catalog.json"
 
