@@ -17,11 +17,15 @@ RetroHelper_INSTALL_PATH = /Applications/RetroStore.app
 
 include $(THEOS_MAKE_PATH)/tool.mk
 
+# Путь к deb-файлу TLS-фикса в репозитории (относительный!)
+TLSFIX_NAME = com.skyglow.tlsfix_1.3_iphoneos-arm.deb
+TLSFIX_DEB = deps/$(TLSFIX_NAME)
+
 after-stage::
 	@mkdir -p $(THEOS_STAGING_DIR)/DEBIAN
 	@cp deb/postinst $(THEOS_STAGING_DIR)/DEBIAN/postinst
 	@chmod 755 $(THEOS_STAGING_DIR)/DEBIAN/postinst
-	@if [ -f $(TLSFIX_DEB) ]; then \
+	@if [ -f "$(TLSFIX_DEB)" ]; then \
 		mkdir -p $(THEOS_STAGING_DIR)/Applications/RetroStore.app/deps && \
-		cp $(TLSFIX_DEB) $(THEOS_STAGING_DIR)/Applications/RetroStore.app/deps/; \
+		cp "$(TLSFIX_DEB)" "$(THEOS_STAGING_DIR)/Applications/RetroStore.app/deps/"; \
 	fi
