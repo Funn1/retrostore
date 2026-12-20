@@ -4,6 +4,7 @@
 #import "RSInstalled.h"
 #import "RSTheme.h"
 #import "RSThemeSettingsVC.h"
+#import "RSImageCache.h"
 
 @implementation RSCategoriesVC {
     UITableView *_table;

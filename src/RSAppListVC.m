@@ -3,6 +3,7 @@
 #import "RSDataStore.h"
 #import "RSInstalled.h"
 #import "RSTheme.h"
+#import "RSImageCache.h"
 
 @implementation RSAppListVC {
     UITableView *_table;
