@@ -306,6 +306,13 @@
 
     cell.detailTextLabel.textColor = [RSTheme secondaryText];
 
+    // tintColor у UITableViewCell появился только в iOS 7 — на iOS 6
+    // прямой вызов ронял приложение (unrecognized selector).
+    if ([cell respondsToSelector:@selector(setTintColor:)]) {
+        cell.tintColor = [RSTheme isModern] ? [RSTheme accentColor]
+                                            : [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
+    }
+
     int count;
     if (_group == nil) {
         count = [self countForGroup:cat];

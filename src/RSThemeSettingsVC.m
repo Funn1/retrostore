@@ -45,8 +45,14 @@
     BOOL selected = (ip.row == 0) ? !modern : modern;
     cell.accessoryType = selected ? UITableViewCellAccessoryCheckmark
                                   : UITableViewCellAccessoryNone;
-    cell.tintColor = [RSTheme isModern] ? [RSTheme accentColor]
-                                        : [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
+
+    // tintColor у UITableViewCell появился только в iOS 7 — на iOS 6
+    // прямой вызов ронял приложение (unrecognized selector).
+    // Проверяем селектор: на iOS 6 пропускаем, на новых системах красим.
+    if ([cell respondsToSelector:@selector(setTintColor:)]) {
+        cell.tintColor = [RSTheme isModern] ? [RSTheme accentColor]
+                                            : [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
+    }
     return cell;
 }
 

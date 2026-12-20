@@ -68,8 +68,16 @@ static NSString * const RSFlatKey = @"rs_theme_flat";
         [NSDictionary dictionaryWithObject:[UIColor whiteColor]
                                     forKey:UITextAttributeTextColor]];
 
-    [[UINavigationBar appearance] setTintColor:tint];
-    [[UITabBar appearance] setTintColor:tint];
+    // tintColor не является UI_APPEARANCE_SELECTOR: у appearance-прокси
+    // этого селектора нет, и прямой вызов ронял приложение
+    // (unrecognized selector) при каждом переключении темы.
+    // Проверяем селектор: на iOS 6 пропускаем, где валиден — красим.
+    if ([[UINavigationBar appearance] respondsToSelector:@selector(setTintColor:)]) {
+        [[UINavigationBar appearance] setTintColor:tint];
+    }
+    if ([[UITabBar appearance] respondsToSelector:@selector(setTintColor:)]) {
+        [[UITabBar appearance] setTintColor:tint];
+    }
 
     // Шрифты здесь не трогаем — глобальные подмены шрифта
     // и были источником «слипания» текста
