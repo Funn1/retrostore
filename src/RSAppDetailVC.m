@@ -105,6 +105,9 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         _bar.transform = CATransform3DMakeRotation(-M_PI / 2, 0, 0, 1);
         [self.layer addSublayer:_bar];
 
+        // ПРАВКА: ivar владеет лейблом. Раньше после addSubview стоял лишний
+        // [release] — объект умирал, а _label оставался висячим указателем:
+        // первый же setProgress: стрелял objc_msgSend по мёртвой памяти.
         _label = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, s, s)];
         _label.textAlignment = NSTextAlignmentCenter;
         _label.textColor = [UIColor whiteColor];
@@ -112,7 +115,6 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         _label.backgroundColor = [UIColor clearColor];
         _label.text = @"0%";
         [self addSubview:_label];
-        [_label release];
     }
     return self;
 }
@@ -229,6 +231,9 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     [_shots release];
     [_btn release];
     [_dlOverlay release];
+    // ПРАВКА: _dlCircle теперь владеется ivar'ом — добавлен release
+    // (иначе утечка при уходе с экрана во время скачивания)
+    [_dlCircle release];
     [_installOverlay release];
     [_dlFile release];
     [_dlPath release];
@@ -558,10 +563,12 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     ov.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
     ov.userInteractionEnabled = YES;
 
+    // ПРАВКА: ivar владеет кружком. Раньше [release] после addSubview
+    // оставлял _dlCircle без удержания — при снятии оверлея объект умирал,
+    // а ivar продолжал на него указывать.
     RSCircleProgressView *circle = [[RSCircleProgressView alloc] initWithFrame:CGRectMake(0, 0, 92, 92)];
     circle.center = CGPointMake(160, 220);
     [ov addSubview:circle];
-    [circle release];
 
     UILabel *cap = [[UILabel alloc] initWithFrame:CGRectMake(0, 276, 320, 20)];
     cap.text = @"Скачивание…";
@@ -583,6 +590,8 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     [_dlOverlay removeFromSuperview];
     [_dlOverlay release];
     _dlOverlay = nil;
+    // ПРАВКА: кружок теперь владеется ivar'ом — release добавлен
+    [_dlCircle release];
     _dlCircle = nil;
 }
 
