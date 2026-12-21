@@ -1,3 +1,8 @@
+//
+//  RSHomeVC.m
+//  RetroStore
+//
+
 #import "RSHomeVC.h"
 #import "RSDataStore.h"
 #import "RSAppDetailVC.h"
@@ -28,7 +33,6 @@ static UIImage *RSDrawSearchIcon(UIColor *color, BOOL flat) {
     UIGraphicsEndImageContext();
     return img;
 }
-
 
 static UIImage *RSDrawDotsIcon(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
@@ -141,8 +145,7 @@ static UIColor *RSNavIconColor(void) {
                                                  name:RSThemeChangedNotification
                                                object:nil];
 
-    // Запускаем загрузку каталога ДО первого refresh:
-    // без этого store пуст, таблица пуста, «Загрузка каталога…» крутится вечно
+    // Загрузка каталога ДО первого refresh: стор сам заполняет _apps/_featuredApps
     [self loadCatalog];
 
     [self refresh];
@@ -153,7 +156,7 @@ static UIColor *RSNavIconColor(void) {
     [_timer invalidate];
     [_timer release];
     // ВАЖНО: _table и _empty здесь НЕ освобождаем — их release уже был
-    // в viewDidLoad, повторный приводил к over-release и крашу.
+    // в viewDidLoad, повторный приводил бы к over-release.
     [_header release];
     [_searchHeader release];
     [_search release];
@@ -165,16 +168,21 @@ static UIColor *RSNavIconColor(void) {
 }
 
 // Запускает загрузку каталога. ВАЖНО: стор сам записывает каталог и избранные
-// (storeApps внутри RSDataStore) — раньше здесь был ПОВТОРНЫЙ setAllApps/setFeaturedApps,
-// и это дублирование участия в гонке. Теперь только перерисовка.
-// Комплшн от RSDataStore приходит на главном потоке — refresh безопасен.
+// (storeApps внутри RSDataStore) — повторные setAllApps/setFeaturedApps здесь
+// больше не нужны. Блок копируется стором на кучу и удерживает self, пока
+// выполняется — до вызова refresh VC гарантированно жив.
+// __unsafe_unretained под MRC: __weak без ARC недоступен.
 - (void)loadCatalog {
+    __unsafe_unretained RSHomeVC *weakSelf = self;
     [RSDataStore loadCatalogWithCompletion:^(NSArray *apps, NSError *error) {
-        [self refresh];
+        RSHomeVC *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [strongSelf refresh];
     }];
 }
 
-// Кнопки шапки пересоздаются в стиле активной темы — вызывается и на старте, и на смене темы
+// Кнопки шапки пересоздаются в стиле активной темы — вызывается и на старте,
+// и на смене темы
 - (void)updateBarButtons {
     UIColor *col = RSNavIconColor();
 
@@ -252,7 +260,6 @@ static UIColor *RSNavIconColor(void) {
     NSArray *old = [[_slider subviews] copy];
     for (UIView *v in old) [v removeFromSuperview];
     [old release];
-
 
     for (int i = 0; i < (int)_featured.count; i++) {
         NSDictionary *app = [_featured objectAtIndex:i];
@@ -338,6 +345,12 @@ static UIColor *RSNavIconColor(void) {
 }
 
 - (void)sliderTapped:(UITapGestureRecognizer *)tap {
+    // Сброс таймера при тапе: автопрокрутка не мешает пользователю,
+    // перезапустим её заново после открытия деталей
+    [_timer invalidate];
+    [_timer release];
+    _timer = nil;
+
     CGPoint p = [tap locationInView:_slider];
     NSInteger page = floor(p.x / self.view.bounds.size.width);
     if (page < 0 || page >= (NSInteger)_featured.count) return;
@@ -345,14 +358,22 @@ static UIColor *RSNavIconColor(void) {
     RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
     [self.navigationController pushViewController:detail animated:YES];
     [detail release];
+
+    if (_featured.count > 1 && !_searching) {
+        _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
+                                                   target:self
+                                                 selector:@selector(autoScroll)
+                                                 userInfo:nil
+                                                  repeats:YES] retain];
+    }
 }
 
 // Загрузка с кэшем и защитой: картинку получает только тот элемент,
 // который всё ещё ждёт именно этот URL — при прокрутке ничего не перепутается.
-// ВАЖНО: раньше здесь был RSHomeCachedImage через RSFetchNSData
-// (sendSynchronousRequest), который на этом телефоне возвращает nil молча —
-// отсюда «JSON есть, иконок нет». Теперь общий RSImageForIcon: у него
-// правильный сетевой путь (dataWithContentsOfURL), память и дисковый кэш.
+// ВАЖНО: иконки через RSImageForIcon из RSImageCache — у него правильный
+// сетевой путь (dataWithContentsOfURL), память и дисковый кэш. Старый
+// RSHomeCachedImage через RSFetchNSData (sendSynchronousRequest) на этом
+// телефоне возвращает nil молча — отсюда «JSON есть, иконок нет».
 - (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
     view.image = nil;
     if (!urlString || urlString.length < 5) return;
@@ -504,7 +525,11 @@ static UIColor *RSNavIconColor(void) {
     cat.text = [app objectForKey:@"category"];
     cat.textColor = [RSTheme accentColor];
 
-    [self loadImage:[app objectForKey:@"icon"] intoView:icon];
+    // Картинку грузим только если она ещё не на месте:
+    // при переиспользовании ячеек лишние запросы не запускаем
+    if (!icon.image) {
+        [self loadImage:[app objectForKey:@"icon"] intoView:icon];
+    }
 
     return cell;
 }

@@ -1,6 +1,25 @@
+//
+//  RSImageCache.m
+//  RetroStore
+//
+//  Кэш иконок: память → диск → сеть.
+//  Сеть только через dataWithContentsOfURL — sendSynchronousRequest на этом
+//  телефоне возвращает nil молча.
+//
+
 #import "RSImageCache.h"
 
 static NSMutableDictionary *g_memCache = nil;
+static dispatch_once_t g_memCacheOnce;
+
+// Словарь создаётся строго один раз ДО любых обращений из любого потока:
+// раньше `if (!g_memCache) init` шёл без блокировки, и два потока могли
+// создать два разных словаря — половина иконок жила в одном, половина в другом.
+static void MemCacheInit(void) {
+    dispatch_once(&g_memCacheOnce, ^{
+        g_memCache = [[NSMutableDictionary alloc] init];
+    });
+}
 
 static NSString *CacheDir(void) {
     static NSString *dir = nil;
@@ -40,11 +59,10 @@ UIImage *RSImageForIcon(NSString *urlString) {
         return nil;
     }
 
-    // ВАЖНО: словарь дергается из нескольких фоновых потоков одновременно,
-    // без блокировки это повреждение памяти. Раньше здесь было без @synchronized.
-    if (!g_memCache) g_memCache = [[NSMutableDictionary alloc] init];
+    MemCacheInit();
 
-    // 1. Память
+    // 1. Память. Словарь дергается из нескольких фоновых потоков
+    // одновременно — все обращения под @synchronized.
     UIImage *mem = nil;
     @synchronized (g_memCache) {
         mem = [g_memCache objectForKey:urlString];
