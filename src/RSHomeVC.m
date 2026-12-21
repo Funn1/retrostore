@@ -52,7 +52,7 @@ static UIColor *RSNavIconColor(void) {
     return [RSTheme isModern] ? [RSTheme accentColor] : [UIColor whiteColor];
 }
 
-@interface RSHomeVC () <UISearchBarDelegate, UIScrollViewDelegate, UITableViewDataSource, UITableViewDelegate>
+@interface RSHomeVC () <UISearchBarDelegate, UIScrollViewDelegate, UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate>
 @end
 
 @implementation RSHomeVC {
@@ -108,6 +108,9 @@ static UIColor *RSNavIconColor(void) {
     [_dots release];
 
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(sliderTapped:)];
+    // Делегат нужен, чтобы тап-жест не глотал нажатия кнопки «Скачать»
+    // внутри слайда: по умолчанию жест отменяет касания любых вложенных view.
+    tap.delegate = self;
     [_slider addGestureRecognizer:tap];
     [tap release];
 
@@ -302,19 +305,31 @@ static UIColor *RSNavIconColor(void) {
         [slide addSubview:sub];
         [sub release];
 
-        // Описание приложения (до 4 строк, длинное — с многоточием)
+        // Описание приложения (до 3 строк — ниже остаётся место кнопке)
         NSString *descText = [app objectForKey:@"desc"];
         if (descText && descText.length > 0) {
-            UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 86, w - 120, 74)];
+            UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 84, w - 120, 56)];
             desc.text = descText;
             desc.font = [UIFont systemFontOfSize:12];
             desc.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
             desc.backgroundColor = [UIColor clearColor];
-            desc.numberOfLines = 4;
+            desc.numberOfLines = 3;
             desc.lineBreakMode = NSLineBreakByTruncatingTail;
             [slide addSubview:desc];
             [desc release];
         }
+
+        // Кнопка «Скачать»: тег 1000 + индекс слайда, по нему в
+        // sliderDownload: находим запись приложения
+        UIButton *dl = [UIButton buttonWithType:UIButtonTypeRoundedRect];
+        dl.frame = CGRectMake(16, 144, 110, 30);
+        [dl setTitle:@"Скачать" forState:UIControlStateNormal];
+        dl.titleLabel.font = [UIFont boldSystemFontOfSize:15];
+        [dl setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        dl.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.25];
+        dl.tag = 1000 + i;
+        [dl addTarget:self action:@selector(sliderDownload:) forControlEvents:UIControlEventTouchUpInside];
+        [slide addSubview:dl];
 
         [_slider addSubview:slide];
         [slide release];
@@ -328,6 +343,34 @@ static UIColor *RSNavIconColor(void) {
     [_table reloadData];
 
     if (_featured.count > 1) {
+        _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
+                                                   target:self
+                                                 selector:@selector(autoScroll)
+                                                 userInfo:nil
+                                                  repeats:YES] retain];
+    }
+}
+
+// Тап-жест не должен начинаться на UIButton — иначе кнопка «Скачать»
+// никогда не получит своё нажатие
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldReceiveTouch:(UITouch *)touch {
+    return ![touch.view isKindOfClass:[UIButton class]];
+}
+
+- (void)sliderDownload:(UIButton *)btn {
+    NSInteger i = btn.tag - 1000;
+    if (i < 0 || i >= (NSInteger)_featured.count) return;
+    NSDictionary *app = [_featured objectAtIndex:i];
+
+    [_timer invalidate];
+    [_timer release];
+    _timer = nil;
+
+    RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
+    [self.navigationController pushViewController:detail animated:YES];
+    [detail release];
+
+    if (_featured.count > 1 && !_searching) {
         _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
                                                    target:self
                                                  selector:@selector(autoScroll)
@@ -362,9 +405,9 @@ static UIColor *RSNavIconColor(void) {
     if (_featured.count > 1 && !_searching) {
         _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
                                                    target:self
-                                                 selector:@selector(autoScroll)
-                                                 userInfo:nil
-                                                  repeats:YES] retain];
+                                                   selector:@selector(autoScroll)
+                                                   userInfo:nil
+                                                    repeats:YES] retain];
     }
 }
 
