@@ -69,9 +69,9 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
 
 #pragma mark - Круговой прогресс (как в App Store)
 
-// Кольцо, которое заполняется по мере скачивания; проценты в центре
+// Кольцо: прозрачный контур, который заполняется белой дугой по мере скачивания.
+// Подложка-кольцо отдельным слоем убрана — она выглядела вторым кружком.
 @interface RSCircleProgressView : UIView {
-    CAShapeLayer *_track;
     CAShapeLayer *_bar;
     UILabel *_label;
 }
@@ -87,16 +87,11 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         CGFloat s = frame.size.width;
         CGRect box = CGRectMake(6, 6, s - 12, s - 12);
 
-        _track = [CAShapeLayer layer];
-        _track.path = [UIBezierPath bezierPathWithOvalInRect:box].CGPath;
-        _track.strokeColor = [[UIColor colorWithWhite:1.0 alpha:0.35] CGColor];
-        _track.fillColor = [[UIColor clearColor] CGColor];
-        _track.lineWidth = 5.0;
-        [self.layer addSublayer:_track];
-
+        // Единственное кольцо: тонкий полупрозрачный контур,
+        // поверх которого растёт белая дуга прогресса.
         _bar = [CAShapeLayer layer];
-        _bar.path = _track.path;
-        _bar.strokeColor = [[UIColor whiteColor] CGColor];
+        _bar.path = [UIBezierPath bezierPathWithOvalInRect:box].CGPath;
+        _bar.strokeColor = [[UIColor colorWithWhite:1.0 alpha:0.15] CGColor];
         _bar.fillColor = [[UIColor clearColor] CGColor];
         _bar.lineWidth = 5.0;
         _bar.lineCap = kCALineCapRound;
@@ -105,9 +100,6 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         _bar.transform = CATransform3DMakeRotation(-M_PI / 2, 0, 0, 1);
         [self.layer addSublayer:_bar];
 
-        // ПРАВКА: ivar владеет лейблом. Раньше после addSubview стоял лишний
-        // [release] — объект умирал, а _label оставался висячим указателем:
-        // первый же setProgress: стрелял objc_msgSend по мёртвой памяти.
         _label = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, s, s)];
         _label.textAlignment = NSTextAlignmentCenter;
         _label.textColor = [UIColor whiteColor];
@@ -231,8 +223,6 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     [_shots release];
     [_btn release];
     [_dlOverlay release];
-    // ПРАВКА: _dlCircle теперь владеется ivar'ом — добавлен release
-    // (иначе утечка при уходе с экрана во время скачивания)
     [_dlCircle release];
     [_installOverlay release];
     [_dlFile release];
@@ -563,9 +553,6 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     ov.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
     ov.userInteractionEnabled = YES;
 
-    // ПРАВКА: ivar владеет кружком. Раньше [release] после addSubview
-    // оставлял _dlCircle без удержания — при снятии оверлея объект умирал,
-    // а ivar продолжал на него указывать.
     RSCircleProgressView *circle = [[RSCircleProgressView alloc] initWithFrame:CGRectMake(0, 0, 92, 92)];
     circle.center = CGPointMake(160, 220);
     [ov addSubview:circle];
@@ -590,7 +577,6 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     [_dlOverlay removeFromSuperview];
     [_dlOverlay release];
     _dlOverlay = nil;
-    // ПРАВКА: кружок теперь владеется ivar'ом — release добавлен
     [_dlCircle release];
     _dlCircle = nil;
 }
@@ -1024,7 +1010,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         if (!ident || ident.length == 0) ident = [_app objectForKey:@"name"];
         NSString *ver = [_app objectForKey:@"version"];
         if (!ver || ver.length == 0) ver = @"1.0";
-        RSLogLine([NSString stringWithFormat:@"установка: %@ хелпером %@, id=%@, ver=%@", path, helper, ident, ver]);
+        RSLogLine([NSString stringWithFormat:@"установка: %@ хелпер %@, id=%@, ver=%@", path, helper, ident, ver]);
         cmd = [NSString stringWithFormat:@"%@ '%@' '%@' '%@'", helper, path, ident, ver];
     } else {
         [self showDelayedAlertWithTitle:@"Неизвестный формат"
