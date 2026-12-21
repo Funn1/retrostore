@@ -69,17 +69,21 @@ jobs:
     
       - name: Диагностика исходников
         run: |
-          echo "--- HEAD-коммит:"; git log --oneline -3
-          echo "--- структура репо:"
-          find . -maxdepth 2 -type d | grep -v "\.git" | sort
-          echo "--- все .m и .h:"
-          find . -name "*.m" -o -name "*.h" | grep -v "\.git" | sort
-          echo "--- RSImageForIcon / RSImageCache в исходниках:"
-          grep -rn "RSImageForIcon\|RSImageCache" --include="*.m" --include="*.h" --include="Makefile" . | grep -v "\.git" || echo "НЕ НАЙДЕНО"
-          echo "--- старый путь (RSHomeCachedImage):"
-          grep -rn "RSHomeCachedImage\|RSFetchNSData" --include="*.m" . | grep -v "\.git" || echo "не найден — старого кода нет"
+          echo "--- HEAD:"
+          git log --oneline -3 || true
+          echo "--- структура папок:"
+          find . -maxdepth 3 -type d -not -path "./.git*" | sort || true
+          echo "--- все .m и .h в репо:"
+          find . \( -name "*.m" -o -name "*.h" \) -not -path "./.git*" | sort || true
+          echo "--- упоминания RSImageCache в исходниках и Makefile:"
+          grep -rn "RSImageCache" --include="*.m" --include="*.h" --include="Makefile" --include="*.mk" . --exclude-dir=.git || echo "НЕ НАЙДЕНО"
+          echo "--- старый путь RSHomeCachedImage:"
+          grep -rn "RSHomeCachedImage\|RSFetchNSData" --include="*.m" . --exclude-dir=.git || echo "не найден — старого кода нет"
           echo "--- Makefile:"
-          cat Makefile
+          cat Makefile || echo "Makefile не найден в корне"
+          echo "--- *.mk файлы:"
+          for f in *.mk; do [ -f "$f" ] && echo "=== $f ===" && cat "$f"; done || true
+
 
 
     
