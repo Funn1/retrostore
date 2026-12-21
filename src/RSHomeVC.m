@@ -574,11 +574,13 @@ static UIColor *RSNavIconColor(void) {
     cat.text = [app objectForKey:@"category"];
     cat.textColor = [RSTheme accentColor];
 
-    // Картинку грузим только если она ещё не на месте:
-    // при переиспользовании ячеек лишние запросы не запускаем
-    if (!icon.image) {
-        [self loadImage:[app objectForKey:@"icon"] intoView:icon];
-    }
+    // Готовим ячейку к новому приложению: сбрасываем старую иконку
+    // и грузим заново. Без этого переиспользованная ячейка носит
+    // иконку предыдущего приложения. Сетка _pendingIcons в loadImage
+    // не даст картинкам перепутаться при быстрых прокрутках,
+    // а RSImageCache отдаёт повторные иконки из памяти.
+    [self loadImage:[app objectForKey:@"icon"] intoView:icon];
+
 
     return cell;
 }
