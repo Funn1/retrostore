@@ -69,14 +69,15 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
 
 #pragma mark - Круговой прогресс (как в App Store)
 
-// Кольцо: прозрачный контур, который заполняется белой дугой по мере скачивания.
-// Подложка-кольцо отдельным слоем убрана — она выглядела вторым кружком.
+// Кольцо с процентами внутри. ПРАВКА: и кольцо, и метка позиционируются
+// из layoutSubviews по одним и тем же координатам — рассинхрон невозможен.
 @interface RSCircleProgressView : UIView {
     CAShapeLayer *_bar;
     UILabel *_label;
 }
 - (void)setProgress:(float)p;
 - (void)setLabelText:(NSString *)t;
+- (void)updateRingLayout;
 @end
 
 @implementation RSCircleProgressView
@@ -84,13 +85,9 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
 - (id)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        CGFloat s = frame.size.width;
-        CGRect box = CGRectMake(6, 6, s - 12, s - 12);
-
-        // Единственное кольцо: тонкий полупрозрачный контур,
-        // поверх которого растёт белая дуга прогресса.
+        // Единственное кольцо: полупрозрачный контур, поверх которого
+        // растёт белая дуга прогресса. Отдельная белая подложка убрана.
         _bar = [CAShapeLayer layer];
-        _bar.path = [UIBezierPath bezierPathWithOvalInRect:box].CGPath;
         _bar.strokeColor = [[UIColor colorWithWhite:1.0 alpha:0.15] CGColor];
         _bar.fillColor = [[UIColor clearColor] CGColor];
         _bar.lineWidth = 5.0;
@@ -100,15 +97,38 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         _bar.transform = CATransform3DMakeRotation(-M_PI / 2, 0, 0, 1);
         [self.layer addSublayer:_bar];
 
-        _label = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, s, s)];
+        // Метка процентов: создаётся пустой, точный фрейм задаёт
+        // updateRingLayout — ровно по контуру кольца
+        _label = [[UILabel alloc] initWithFrame:CGRectZero];
         _label.textAlignment = NSTextAlignmentCenter;
         _label.textColor = [UIColor whiteColor];
         _label.font = [UIFont boldSystemFontOfSize:19];
         _label.backgroundColor = [UIColor clearColor];
         _label.text = @"0%";
+        _label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [self addSubview:_label];
+
+        [self updateRingLayout];
     }
     return self;
+}
+
+// Кольцо и метка считаются от одних и тех же bounds вью: центр кольца
+// и центр метки совпадают всегда, при любом размере кружка
+- (void)updateRingLayout {
+    CGFloat w = self.bounds.size.width;
+    CGFloat h = self.bounds.size.height;
+    CGFloat d = (w < h ? w : h) - 12.0;
+    if (d < 10) d = 10;
+    CGRect box = CGRectMake((w - d) / 2.0, (h - d) / 2.0, d, d);
+    _bar.frame = self.bounds;
+    _bar.path = [UIBezierPath bezierPathWithOvalInRect:box].CGPath;
+    _label.frame = box;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    [self updateRingLayout];
 }
 
 - (void)dealloc {
