@@ -10,7 +10,7 @@
     NSString *_category;
     NSArray *_apps;
     UILabel *_empty;
-    NSMutableDictionary *_pendingIcons; // какой URL ждёт каждая иконка
+    NSMutableDictionary *_pendingIcons; // URL, который ждёт каждая иконка
 }
 
 - (id)initWithCategory:(NSString *)category {
@@ -84,6 +84,9 @@
     [_apps release];
     _apps = [[store appsForCategory:_category] retain];
 
+    NSLog(@"[RSAppList] refresh: категория %@, %lu строк",
+          _category, (unsigned long)_apps.count);
+
     _empty.hidden = _apps.count > 0;
     _empty.text = [NSString stringWithFormat:@"В категории «%@» пока пусто", _category];
     [_table reloadData];
@@ -102,23 +105,20 @@
 
 #pragma mark - Загрузка иконок без гонки
 
-// Картинку получает только тот элемент, который всё ещё ждёт именно этот URL.
-// При быстрой прокрутке ячейка уходит в переиспользование — без проверки
-// старый блок нарисовал бы чужую иконку.
+// Ключ — сама view: словарь делает retain, висячих указателей не бывает.
+// Проверка URL гарантирует, что при reuse ячейка не получит чужую картинку.
 - (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
     view.image = nil;
     if (!urlString || urlString.length < 5) return;
 
-    NSValue *key = [NSValue valueWithNonretainedObject:view];
-    [_pendingIcons setObject:urlString forKey:key];
+    [_pendingIcons setObject:urlString forKey:view];
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         UIImage *img = RSImageForIcon(urlString);
-        if (!img) return;
         dispatch_async(dispatch_get_main_queue(), ^{
-            NSString *want = [_pendingIcons objectForKey:key];
+            NSString *want = [_pendingIcons objectForKey:view];
             if (!want || ![want isEqualToString:urlString]) return;
-            [_pendingIcons removeObjectForKey:key];
+            [_pendingIcons removeObjectForKey:view];
             view.image = img;
         });
     });
@@ -197,6 +197,9 @@
 
     NSDictionary *app = [_apps objectAtIndex:ip.row];
 
+    NSLog(@"[RSAppList] row %ld: начало (%@)",
+          (long)ip.row, [app objectForKey:@"name"] ?: @"?");
+
     UIImageView *icon = (UIImageView *)[cell.contentView viewWithTag:1];
     UILabel *name = (UILabel *)[cell.contentView viewWithTag:2];
     UILabel *meta = (UILabel *)[cell.contentView viewWithTag:3];
@@ -209,8 +212,15 @@
     meta.text = [NSString stringWithFormat:@"%@ · %@",
                  [app objectForKey:@"category"], [app objectForKey:@"size"]];
 
+    NSLog(@"[RSAppList] row %ld: до RSInstalledVersionForApp", (long)ip.row);
+
     NSString *instVer = RSInstalledVersionForApp(app);
-    if (instVer && !RSBundleReallyInstalled(app)) instVer = nil;
+    NSLog(@"[RSAppList] row %ld: instVer=%@", (long)ip.row, instVer ?: @"nil");
+
+    BOOL really = RSBundleReallyInstalled(app);
+    NSLog(@"[RSAppList] row %ld: really=%d", (long)ip.row, really);
+
+    if (instVer && !really) instVer = nil;
     inst.hidden = (instVer == nil);
     inst.text = @"УСТАНОВЛЕНО";
 
@@ -218,6 +228,8 @@
     if (!ver.text || ver.text.length == 0) ver.text = @"";
 
     [self loadImage:[app objectForKey:@"icon"] intoView:icon];
+
+    NSLog(@"[RSAppList] row %ld: конец", (long)ip.row);
 
     return cell;
 }

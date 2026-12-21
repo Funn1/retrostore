@@ -101,17 +101,18 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_cats release];
     [_group release];
+    [_table release];
     [super dealloc];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    // applyAppearance здесь НЕ вызываем — его делает только делегат
-    // при запуске и экран настроек при переключении.
-
     self.view.backgroundColor = [RSTheme pageBackground];
 
+    // ВАЖНО: ivar держит таблицу (+1 от alloc), release в dealloc.
+    // Раньше здесь был ещё один release после addSubview — получался
+    // over-release и SIGSEGV при обращении к освобождённому объекту.
     _table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
     _table.delegate = self;
     _table.dataSource = self;
@@ -122,7 +123,6 @@
         ? [UIColor colorWithRed:0.85 green:0.86 blue:0.88 alpha:1.0]
         : [UIColor colorWithRed:0.75 green:0.75 blue:0.75 alpha:1.0];
     [self.view addSubview:_table];
-    [_table release];
 
     self.navigationItem.rightBarButtonItem = [[[UIBarButtonItem alloc]
         initWithTitle:@"Настройки"
@@ -188,6 +188,9 @@
         }
         _cats = [cats retain];
     }
+
+    NSLog(@"[RSCats] refresh: group=%@, %lu строк",
+          _group ?: @"(корень)", (unsigned long)_cats.count);
 
     [_table reloadData];
 }
@@ -291,6 +294,8 @@
 
     NSString *cat = [_cats objectAtIndex:ip.row];
 
+    NSLog(@"[RSCats] cellForRow %ld: %@", (long)ip.row, cat);
+
     UIImageView *badge = (UIImageView *)[cell viewWithTag:9];
     UILabel *letter = (UILabel *)[cell viewWithTag:10];
     UILabel *title = (UILabel *)[cell viewWithTag:11];
@@ -343,13 +348,16 @@
         });
     }
 
-    return cell;
+    NSLog(@"[RSCats] cellForRow %ld: конец", (long)ip.row);
 
+    return cell;
 }
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
     NSString *cat = [_cats objectAtIndex:ip.row];
+
+    NSLog(@"[RSCats] тап: group=%@, cat=%@", _group ?: @"(корень)", cat);
 
     if (_group == nil) {
         RSCategoriesVC *sub = [[RSCategoriesVC alloc] initWithGroup:cat];

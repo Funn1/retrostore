@@ -30,9 +30,15 @@ static NSString *FileNameForURL(NSString *url) {
 }
 
 UIImage *RSImageForIcon(NSString *urlString) {
-    if (!urlString || urlString.length == 0) return nil;
+    if (!urlString || urlString.length == 0) {
+        NSLog(@"[RSImageCache] пустой URL");
+        return nil;
+    }
     NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) return nil;
+    if (!url) {
+        NSLog(@"[RSImageCache] битый URL: %@", urlString);
+        return nil;
+    }
 
     // 1. Память
     if (!g_memCache) g_memCache = [[NSMutableDictionary alloc] init];
@@ -44,18 +50,27 @@ UIImage *RSImageForIcon(NSString *urlString) {
     UIImage *img = [UIImage imageWithContentsOfFile:path];
     if (img) {
         [g_memCache setObject:img forKey:urlString];
+        NSLog(@"[RSImageCache] диск: %@", urlString);
         return img;
     }
 
     // 3. Сеть — только через dataWithContentsOfURL:
     // sendSynchronousRequest на этом телефоне возвращает nil без ошибки.
     NSData *d = [NSData dataWithContentsOfURL:url];
-    if (!d || d.length == 0) return nil;
+    if (!d || d.length == 0) {
+        NSLog(@"[RSImageCache] сеть: nil по %@", urlString);
+        return nil;
+    }
 
     img = [UIImage imageWithData:d];
     if (img) {
         [g_memCache setObject:img forKey:urlString];
         [d writeToFile:path atomically:YES];
+        NSLog(@"[RSImageCache] сеть: ОК %lu байт — %@",
+              (unsigned long)d.length, urlString);
+    } else {
+        NSLog(@"[RSImageCache] сеть: данные есть (%lu байт), но не картинка — %@",
+              (unsigned long)d.length, urlString);
     }
     return img;
 }
