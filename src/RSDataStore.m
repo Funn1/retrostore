@@ -33,11 +33,14 @@
 {
     NSMutableArray *_apps;
     NSMutableArray *_featuredApps;
+    BOOL _loading;                        // идёт ли загрузка прямо сейчас
+    NSMutableArray *_pendingCompletions;  // очередь ожидающих вызовов
 }
 
 - (NSMutableArray *)normalizeApps:(NSArray *)apps;
 - (NSString *)normalizedAssetURL:(NSString *)link;
 - (void)storeApps:(NSArray *)apps;
+- (void)startOrJoinLoad:(void (^)(NSArray *apps, NSError *error))completion;
 
 - (NSData *)fetchData:(NSString *)urlString sourceName:(NSString *)name;
 
@@ -75,51 +78,115 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     if (self) {
         _apps = [[NSMutableArray alloc] init];
         _featuredApps = [[NSMutableArray alloc] init];
+        _pendingCompletions = [[NSMutableArray alloc] init];
     }
     return self;
 }
 
+- (void)dealloc {
+    [_apps release];
+    [_featuredApps release];
+    [_pendingCompletions release];
+    [super dealloc];
+}
+
 #pragma mark - Публичный API (по RSDataStore.h)
 
-// ВАЖНО: раньше здесь был ранний return при completion == nil —
-// и вызов loadCatalogWithCompletion:nil вообще не запускал загрузку.
-// Теперь загрузка идёт всегда, а блок вызывается только если он есть.
+// ВАЖНО: один поток загрузки на весь процесс. Раньше два параллельных
+// вызова (видно в логе по двойной строке «запрос [1/1]») гоняли сеть
+// и постинг уведомлений дважды. Теперь второй вызов встаёт в очередь
+// и получает тот же результат.
 + (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
-    [[RSDataStore sharedStore] fetchCatalogInternal:^(NSArray *loaded, NSString *message) {
+    [[RSDataStore sharedStore] startOrJoinLoad:completion];
+}
+
+- (void)startOrJoinLoad:(void (^)(NSArray *apps, NSError *error))completion {
+    if (_loading) {
+        if (completion) [_pendingCompletions addObject:completion];
+        return;
+    }
+
+    _loading = YES;
+    [_pendingCompletions release];
+    _pendingCompletions = [[NSMutableArray alloc] init];
+    if (completion) [_pendingCompletions addObject:completion];
+
+    [self fetchCatalogInternal:^(NSArray *loaded, NSString *message) {
+        NSArray *waiting = [[_pendingCompletions copy] autorelease];
+        [_pendingCompletions release];
+        _pendingCompletions = nil;
+        _loading = NO;
+
         if (loaded && loaded.count > 0) {
-            if (completion) completion(loaded, nil);
+            for (void (^block)(NSArray *, NSError *) in waiting) block(loaded, nil);
         } else {
-            if (completion) {
-                NSString *msg = message ?: @"Не удалось загрузить каталог";
-                NSError *err = [NSError errorWithDomain:@"RetroStore" code:1001
-                              userInfo:[NSDictionary dictionaryWithObject:msg
-                                                                  forKey:NSLocalizedDescriptionKey]];
-                completion(nil, err);
-            }
+            NSString *msg = message ?: @"Не удалось загрузить каталог";
+            NSError *err = [NSError errorWithDomain:@"RetroStore" code:1001
+                          userInfo:[NSDictionary dictionaryWithObject:msg
+                                                              forKey:NSLocalizedDescriptionKey]];
+            for (void (^block)(NSArray *, NSError *) in waiting) block(nil, err);
         }
     }];
 }
 
+// ГЕТТЕРЫ С ЗАЩИТОЙ: если ivar повреждён (over-release где-то выше),
+// вместо краша — громкая строка в лог с классом повреждения.
 - (NSArray *)allApps {
+    if (![_apps isKindOfClass:[NSArray class]]) {
+        NSLog(@"[RSDataStore] ПОВРЕЖДЕНИЕ: _apps имеет класс %@ вместо массива",
+              NSStringFromClass([_apps class]));
+        return [NSArray array];
+    }
     return [NSArray arrayWithArray:_apps];
 }
 
+// ВАЖНО: ivar обязан ВЛАДЕТЬ своим массивом. Раньше здесь был
+// [NSMutableArray arrayWithArray:] без retain — автозащищённый объект
+// умирал в конце runloop-цикла, _apps указывал на мёртвую память,
+// и первый же for-in падал с unrecognized selector (цвет/строка вместо массива).
 - (void)setAllApps:(NSArray *)apps {
-    _apps = apps ? [NSMutableArray arrayWithArray:apps] : [[NSMutableArray alloc] init];
+    if (![apps isKindOfClass:[NSArray class]]) {
+        NSLog(@"[RSDataStore] ПОВРЕЖДЕНИЕ: в setAllApps передан %@ вместо массива",
+              NSStringFromClass([apps class]));
+        apps = [NSArray array];
+    }
+    [_apps release];
+    _apps = [[NSMutableArray alloc] initWithArray:apps];
 }
 
 - (NSArray *)featuredApps {
+    if (![_featuredApps isKindOfClass:[NSArray class]]) {
+        NSLog(@"[RSDataStore] ПОВРЕЖДЕНИЕ: _featuredApps имеет класс %@ вместо массива",
+              NSStringFromClass([_featuredApps class]));
+        return [NSArray array];
+    }
     return [NSArray arrayWithArray:_featuredApps];
 }
 
 - (void)setFeaturedApps:(NSArray *)apps {
-    _featuredApps = apps ? [NSMutableArray arrayWithArray:apps] : [[NSMutableArray alloc] init];
+    if (![apps isKindOfClass:[NSArray class]]) {
+        NSLog(@"[RSDataStore] ПОВРЕЖДЕНИЕ: в setFeaturedApps передан %@ вместо массива",
+              NSStringFromClass([apps class]));
+        apps = [NSArray array];
+    }
+    [_featuredApps release];
+    _featuredApps = [[NSMutableArray alloc] initWithArray:apps];
 }
 
 - (NSArray *)categoryNames {
     NSMutableArray *names = [NSMutableArray array];
-    for (NSDictionary *app in _apps) {
-        NSString *cat = [app objectForKey:@"category"];
+    if (![_apps isKindOfClass:[NSArray class]]) {
+        NSLog(@"[RSDataStore] ПОВРЕЖДЕНИЕ: _apps имеет класс %@ вместо массива",
+              NSStringFromClass([_apps class]));
+        return names;
+    }
+    for (id obj in _apps) {
+        if (![obj isKindOfClass:[NSDictionary class]]) {
+            NSLog(@"[RSDataStore] ПОВРЕЖДЕНИЕ: элемент каталога имеет класс %@ вместо NSDictionary",
+                  NSStringFromClass([obj class]));
+            continue;
+        }
+        NSString *cat = [obj objectForKey:@"category"];
         if ([cat isKindOfClass:[NSString class]] && cat.length > 0
             && ![names containsObject:cat]) {
             [names addObject:cat];
@@ -129,14 +196,24 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 }
 
 - (NSArray *)appsForCategory:(NSString *)category {
-    if (!category || category.length == 0) {
-        return [NSArray arrayWithArray:_apps];
-    }
     NSMutableArray *result = [NSMutableArray array];
-    for (NSDictionary *app in _apps) {
-        NSString *cat = [app objectForKey:@"category"];
+    if (!category || category.length == 0) {
+        return [NSArray arrayWithArray:[self allApps]];
+    }
+    if (![_apps isKindOfClass:[NSArray class]]) {
+        NSLog(@"[RSDataStore] ПОВРЕЖДЕНИЕ: _apps имеет класс %@ вместо массива (запрошена категория %@)",
+              NSStringFromClass([_apps class]), category);
+        return result;
+    }
+    for (id obj in _apps) {
+        if (![obj isKindOfClass:[NSDictionary class]]) {
+            NSLog(@"[RSDataStore] ПОВРЕЖДЕНИЕ: элемент каталога имеет класс %@ вместо NSDictionary",
+                  NSStringFromClass([obj class]));
+            continue;
+        }
+        NSString *cat = [obj objectForKey:@"category"];
         if ([cat isKindOfClass:[NSString class]] && [cat isEqualToString:category]) {
-            [result addObject:app];
+            [result addObject:obj];
         }
     }
     return result;
@@ -144,16 +221,19 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
 #pragma mark - Запись каталога в стор
 
-// ГЛАВНАЯ ПРАВКА: раньше разобранные приложения уходили только в completion,
-// а _apps оставался пустым навсегда — отсюда «разобрано 9 записей» и 0 строк.
-// Теперь каталог оседает в сторе ДО постинга уведомления, чтобы подписчики
-// (refresh) уже видели данные.
 - (void)storeApps:(NSArray *)apps {
+    if (![apps isKindOfClass:[NSArray class]]) {
+        NSLog(@"[RSDataStore] ПОВРЕЖДЕНИЕ: в storeApps передан %@ вместо массива",
+              NSStringFromClass([apps class]));
+        return;
+    }
+
     [self setAllApps:apps];
 
     NSMutableArray *featured = [NSMutableArray array];
-    for (NSDictionary *app in apps) {
-        id flag = [app objectForKey:@"featured"];
+    for (id obj in apps) {
+        if (![obj isKindOfClass:[NSDictionary class]]) continue;
+        id flag = [obj objectForKey:@"featured"];
         BOOL want = NO;
         if ([flag isKindOfClass:[NSNumber class]]) {
             want = [flag boolValue];
@@ -161,12 +241,11 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
             want = [(NSString *)flag boolValue]
                 || [(NSString *)flag isEqualToString:@"true"];
         }
-        if (want) [featured addObject:app];
+        if (want) [featured addObject:obj];
     }
     if (featured.count == 0 && apps.count > 0) {
-        // Если в каталоге нет поля featured — показываем первые три,
-        // чтобы вкладка «Обзор» не пустовала. Убери фолбэк, если не нужен.
-        for (NSUInteger i = 0; i < apps.count && i < 3; i++) {
+        // Если в каталоге нет поля featured — берём первые пять для слайдера
+        for (NSUInteger i = 0; i < apps.count && i < 5; i++) {
             [featured addObject:[apps objectAtIndex:i]];
         }
     }
@@ -323,8 +402,8 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 // Скачивает данные двумя способами. Первый — sendSynchronousRequest.
 // Если он вернул nil БЕЗ ошибки (наблюдали на практике) — второй шанс
 // через dataWithContentsOfURL, у него другой внутренний путь в CFNetwork.
-// ВАЖНО: у dataWithContentsOfURL нет таймаута — при мёртвой сети она
-// висит до 60 секунд. Это видно в логе (попытка 2 держалась минуту).
+// ВАЖНО: у dataWithContentsOfURL нет таймаута — при мёртвой сети он
+// висит до 60 секунд. Это дешевле, чем потеря каталога, поэтому оставлено.
 - (NSData *)fetchData:(NSString *)urlString sourceName:(NSString *)name {
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {

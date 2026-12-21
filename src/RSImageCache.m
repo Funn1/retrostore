@@ -40,16 +40,24 @@ UIImage *RSImageForIcon(NSString *urlString) {
         return nil;
     }
 
-    // 1. Память
+    // ВАЖНО: словарь дергается из нескольких фоновых потоков одновременно,
+    // без блокировки это повреждение памяти. Раньше здесь было без @synchronized.
     if (!g_memCache) g_memCache = [[NSMutableDictionary alloc] init];
-    UIImage *mem = [g_memCache objectForKey:urlString];
+
+    // 1. Память
+    UIImage *mem = nil;
+    @synchronized (g_memCache) {
+        mem = [g_memCache objectForKey:urlString];
+    }
     if (mem) return mem;
 
     // 2. Диск
     NSString *path = [CacheDir() stringByAppendingPathComponent:FileNameForURL(urlString)];
     UIImage *img = [UIImage imageWithContentsOfFile:path];
     if (img) {
-        [g_memCache setObject:img forKey:urlString];
+        @synchronized (g_memCache) {
+            [g_memCache setObject:img forKey:urlString];
+        }
         NSLog(@"[RSImageCache] диск: %@", urlString);
         return img;
     }
@@ -64,7 +72,9 @@ UIImage *RSImageForIcon(NSString *urlString) {
 
     img = [UIImage imageWithData:d];
     if (img) {
-        [g_memCache setObject:img forKey:urlString];
+        @synchronized (g_memCache) {
+            [g_memCache setObject:img forKey:urlString];
+        }
         [d writeToFile:path atomically:YES];
         NSLog(@"[RSImageCache] сеть: ОК %lu байт — %@",
               (unsigned long)d.length, urlString);

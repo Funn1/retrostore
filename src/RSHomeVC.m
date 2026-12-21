@@ -3,29 +3,7 @@
 #import "RSAppDetailVC.h"
 #import "RSTheme.h"
 #import "RSInstalled.h"
-
-#pragma mark - Кэш картинок (общий для всех списков)
-
-static NSMutableDictionary *RSHomeImageCache = nil;
-
-static UIImage *RSHomeCachedImage(NSString *urlString) {
-    if (!urlString || urlString.length < 5) return nil;
-    if (!RSHomeImageCache) RSHomeImageCache = [[NSMutableDictionary alloc] init];
-
-    @synchronized (RSHomeImageCache) {
-        UIImage *cached = [RSHomeImageCache objectForKey:urlString];
-        if (cached) return cached;
-    }
-
-    NSData *data = RSFetchNSData(urlString, 6.0);
-    UIImage *img = [UIImage imageWithData:data];
-    if (img) {
-        @synchronized (RSHomeImageCache) {
-            [RSHomeImageCache setObject:img forKey:urlString];
-        }
-    }
-    return img;
-}
+#import "RSImageCache.h"
 
 #pragma mark - Иконки шапки: лупа и три точки, два стиля
 
@@ -186,22 +164,12 @@ static UIColor *RSNavIconColor(void) {
     [super dealloc];
 }
 
-// Запускает загрузку каталога (GitFlic -> GitHub -> Drive -> кэш -> бандл)
-// и по завершении кормит store и перерисовывает UI.
+// Запускает загрузку каталога. ВАЖНО: стор сам записывает каталог и избранные
+// (storeApps внутри RSDataStore) — раньше здесь был ПОВТОРНЫЙ setAllApps/setFeaturedApps,
+// и это дублирование участия в гонке. Теперь только перерисовка.
 // Комплшн от RSDataStore приходит на главном потоке — refresh безопасен.
 - (void)loadCatalog {
     [RSDataStore loadCatalogWithCompletion:^(NSArray *apps, NSError *error) {
-        if (apps && apps.count > 0) {
-            RSDataStore *store = [RSDataStore sharedStore];
-            [store setAllApps:apps];
-
-            // Featured — первые 5 приложений каталога для слайдера
-            NSUInteger n = apps.count < 5 ? apps.count : 5;
-            NSRange range = NSMakeRange(0, n);
-            [store setFeaturedApps:[apps subarrayWithRange:range]];
-        }
-        // Пустой каталог или ошибка — refresh всё равно покажет
-        // актуальное состояние: «Загрузка каталога…» спрячется, если список непуст
         [self refresh];
     }];
 }
@@ -380,7 +348,11 @@ static UIColor *RSNavIconColor(void) {
 }
 
 // Загрузка с кэшем и защитой: картинку получает только тот элемент,
-// который всё ещё ждёт именно этот URL — при прокрутке ничего не перепутается
+// который всё ещё ждёт именно этот URL — при прокрутке ничего не перепутается.
+// ВАЖНО: раньше здесь был RSHomeCachedImage через RSFetchNSData
+// (sendSynchronousRequest), который на этом телефоне возвращает nil молча —
+// отсюда «JSON есть, иконок нет». Теперь общий RSImageForIcon: у него
+// правильный сетевой путь (dataWithContentsOfURL), память и дисковый кэш.
 - (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
     view.image = nil;
     if (!urlString || urlString.length < 5) return;
@@ -389,7 +361,7 @@ static UIColor *RSNavIconColor(void) {
     [_pendingIcons setObject:urlString forKey:key];
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        UIImage *img = RSHomeCachedImage(urlString);
+        UIImage *img = RSImageForIcon(urlString);
         if (!img) return;
         dispatch_async(dispatch_get_main_queue(), ^{
             NSString *want = [_pendingIcons objectForKey:key];
