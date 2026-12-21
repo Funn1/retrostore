@@ -105,20 +105,22 @@
 
 #pragma mark - Загрузка иконок без гонки
 
-// Ключ — сама view: словарь делает retain, висячих указателей не бывает.
-// Проверка URL гарантирует, что при reuse ячейка не получит чужую картинку.
+// Ключ — NSValue вокруг view (словарь требует NSCopying). Блок захватывает
+// view с retain, поэтому объект не умрёт, пока блок жив. Проверка URL
+// гарантирует, что при reuse ячейка не получит чужую картинку.
 - (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
     view.image = nil;
     if (!urlString || urlString.length < 5) return;
 
-    [_pendingIcons setObject:urlString forKey:view];
+    NSValue *key = [NSValue valueWithNonretainedObject:view];
+    [_pendingIcons setObject:urlString forKey:key];
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         UIImage *img = RSImageForIcon(urlString);
         dispatch_async(dispatch_get_main_queue(), ^{
-            NSString *want = [_pendingIcons objectForKey:view];
+            NSString *want = [_pendingIcons objectForKey:key];
             if (!want || ![want isEqualToString:urlString]) return;
-            [_pendingIcons removeObjectForKey:view];
+            [_pendingIcons removeObjectForKey:key];
             view.image = img;
         });
     });
