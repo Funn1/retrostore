@@ -90,17 +90,24 @@ jobs:
       - name: Сборка
         run: make package FINALPACKAGE=1
         
+        
       - name: Проверка бинаря (RSImageCache внутри)
         run: |
           echo "HEAD: $(git rev-parse --short HEAD)"
-          mkdir -p chk
+          rm -rf chk && mkdir -p chk
+          echo "--- файлы в packages/:"; ls -la packages/
           dpkg -x packages/*.deb chk
-          if strings chk/Applications/RetroStore.app/RetroStore | grep -q RSImageCache; then
+          echo "--- содержимое deb:"; find chk -type f | sort
+          BIN=$(find chk -path "*RetroStore.app*" -name RetroStore -type f | head -1)
+          echo "Бинарь: $BIN"
+          if [ -z "$BIN" ]; then echo "ОШИБКА: бинарь не найден в deb"; exit 1; fi
+          if strings "$BIN" | grep -q RSImageCache; then
             echo "OK: RSImageForIcon в бинаре"
           else
-            echo "ОШИБКА: RSImageCache не найден в бинаре — в сборку попал старый код"
+            echo "ОШИБКА: строк RSImageCache в бинаре нет"
             exit 1
           fi
+
 
 
       - name: Упаковать в IPA
