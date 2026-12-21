@@ -31,14 +31,11 @@
 }
 
 - (int)countForGroup:(NSString *)g {
-    NSLog(@"[RSCats] countForGroup START: %@", g);
-
     RSDataStore *store = [RSDataStore sharedStore];
     NSDictionary *map = [[self class] groupMap];
     int total = 0;
 
     for (NSString *c in [map objectForKey:g]) {
-        NSLog(@"[RSCats]   считаю %@", c);
         total += (int)[[store appsForCategory:c] count];
     }
 
@@ -143,8 +140,6 @@
 }
 
 - (void)refresh {
-    NSLog(@"[RSCats] refresh START, group=%@", _group ?: @"(корень)");
-
     RSDataStore *store = [RSDataStore sharedStore];
     NSDictionary *map = [[self class] groupMap];
 
@@ -172,9 +167,6 @@
         }
         _cats = [cats retain];
     }
-
-    NSLog(@"[RSCats] refresh: group=%@, %lu строк",
-          _group ?: @"(корень)", (unsigned long)_cats.count);
 
     [_table reloadData];
 }
@@ -281,8 +273,6 @@
 
     NSString *cat = [_cats objectAtIndex:ip.row];
 
-    NSLog(@"[RSCats] cellForRow %ld: %@", (long)ip.row, cat);
-
     UIImageView *badge = (UIImageView *)[cell viewWithTag:9];
     UILabel *letter = (UILabel *)[cell viewWithTag:10];
     UILabel *title = (UILabel *)[cell viewWithTag:11];
@@ -323,8 +313,6 @@
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
     NSString *cat = [_cats objectAtIndex:ip.row];
-
-    NSLog(@"[RSCats] тап: group=%@, cat=%@", _group ?: @"(корень)", cat);
 
     if (_group == nil) {
         RSCategoriesVC *sub = [[RSCategoriesVC alloc] initWithGroup:cat];
