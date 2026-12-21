@@ -70,6 +70,19 @@ jobs:
     
       - name: Сборка
         run: make package FINALPACKAGE=1
+        
+      - name: Проверка бинаря (RSImageCache внутри)
+        run: |
+          echo "HEAD: $(git rev-parse --short HEAD)"
+          mkdir -p chk
+          dpkg -x packages/*.deb chk
+          if strings chk/Applications/RetroStore.app/RetroStore | grep -q RSImageCache; then
+            echo "OK: RSImageForIcon в бинаре"
+          else
+            echo "ОШИБКА: RSImageCache не найден в бинаре — в сборку попал старый код"
+            exit 1
+          fi
+
 
       - name: Упаковать в IPA
         run: |
