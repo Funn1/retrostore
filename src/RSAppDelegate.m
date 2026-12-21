@@ -13,7 +13,8 @@
     [RSTheme applyAppearance];
 
     // Маркер сборки: по нему в логе видно, какая версия стоит на телефоне
-    NSLog(@"RetroStore: delegate-start-marker-1912");
+    NSLog(@"RetroStore: delegate-start-marker-31");
+	NSLog(@"RetroStore build: git %s", RS_BUILD_ID);
 
     RSHomeVC *home = [[RSHomeVC alloc] init];
     home.title = @"Обзор";

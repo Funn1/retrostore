@@ -8,6 +8,7 @@ RetroStore_FILES = src/main.m src/RSAppDelegate.m src/RSDataStore.m src/RSCatego
 RetroStore_FRAMEWORKS = UIKit Foundation CoreFoundation QuartzCore
 RetroStore_LDFLAGS = -Wl,-weak_framework,CFNetwork
 RetroStore_RESOURCES = Resources
+RetroStore_CFLAGS = -DRS_BUILD_ID="\"$(shell git rev-parse --short HEAD)\""
 
 include $(THEOS_MAKE_PATH)/application.mk
 
