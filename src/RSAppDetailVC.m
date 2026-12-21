@@ -67,9 +67,6 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     return [rest substringToIndex:end.location];
 }
 
-// Пакет приложения реально существует в /Applications?
-// Записи в installed.plist могли остаться от прошлых тестов,
-
 #pragma mark - Круговой прогресс (как в App Store)
 
 // Кольцо, которое заполняется по мере скачивания; проценты в центре
@@ -507,6 +504,13 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
 
 #pragma mark - Подготовка ссылок Drive: три уровня обхода
 
+// Каталог хранит ссылку в debUrl; ключ url — на случай старых записей
+- (NSString *)downloadURLString {
+    NSString *u = [_app objectForKey:@"debUrl"];
+    if (!u || u.length < 5) u = [_app objectForKey:@"url"];
+    return u;
+}
+
 // Основной адрес — uc-ссылка (она стабильнее на iOS 6),
 // запасной — usercontent, третий уровень — uuid из страницы подтверждения
 - (void)prepareDownloadURLs:(NSString *)raw {
@@ -538,7 +542,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
               [t caseInsensitiveCompare:@"deb"] == NSOrderedSame)) {
         return [t lowercaseString];
     }
-    NSString *urlString = [_app objectForKey:@"url"];
+    NSString *urlString = [self downloadURLString];
     NSString *ext = [urlString pathExtension];
     if (ext.length > 0 && ext.length < 5) return [ext lowercaseString];
     return @"ipa";
@@ -598,7 +602,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
 }
 
 - (void)downloadTapped {
-    NSString *raw = [_app objectForKey:@"url"];
+    NSString *raw = [self downloadURLString];
     if (!raw || raw.length < 5) {
         UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Нет ссылки"
                                                         message:@"Для этого приложения пока не задана ссылка на загрузку."
@@ -841,7 +845,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
                                                    encoding:NSUTF8StringEncoding error:nil];
         NSString *uuid = RSExtractHTMLValue(html, @"uuid");
         NSString *fid = RSDriveID(_dlPrimary);
-        if (!fid) fid = RSDriveID([_app objectForKey:@"url"]);
+        if (!fid) fid = RSDriveID([self downloadURLString]);
 
         if (uuid.length > 0 && fid && _dlAttempt < 2) {
             _dlAttempt = 2;
