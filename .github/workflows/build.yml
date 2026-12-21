@@ -70,11 +70,17 @@ jobs:
       - name: Диагностика исходников
         run: |
           echo "--- HEAD-коммит:"; git log --oneline -3
-          echo "--- файлы *.m в корне:"; ls -la *.m
+          echo "--- структура репо:"
+          find . -maxdepth 2 -type d | grep -v "\.git" | sort
+          echo "--- все .m и .h:"
+          find . -name "*.m" -o -name "*.h" | grep -v "\.git" | sort
           echo "--- RSImageForIcon / RSImageCache в исходниках:"
-          grep -n "RSImageForIcon\|RSImageCache" *.m Makefile || echo "НЕ НАЙДЕНО ни в одном .m и в Makefile"
-          echo "--- RSHomeCachedImage (старый путь):"
-          grep -n "RSHomeCachedImage\|RSFetchNSData" *.m || echo "не найден — старого кода нет"
+          grep -rn "RSImageForIcon\|RSImageCache" --include="*.m" --include="*.h" --include="Makefile" . | grep -v "\.git" || echo "НЕ НАЙДЕНО"
+          echo "--- старый путь (RSHomeCachedImage):"
+          grep -rn "RSHomeCachedImage\|RSFetchNSData" --include="*.m" . | grep -v "\.git" || echo "не найден — старого кода нет"
+          echo "--- Makefile:"
+          cat Makefile
+
 
     
       - name: Сборка
