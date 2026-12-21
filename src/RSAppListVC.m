@@ -92,8 +92,16 @@
     [_table reloadData];
 }
 
+// ВАЖНО: уведомление может прийти с фонового потока (загрузка каталога).
+// Вся работа с UIKit обязана идти только на main-потоке.
 - (void)catalogUpdated:(NSNotification *)n {
-    [self refresh];
+    if ([NSThread isMainThread]) {
+        [self refresh];
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self refresh];
+        });
+    }
 }
 
 - (void)themeChanged:(NSNotification *)n {

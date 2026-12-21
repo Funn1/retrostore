@@ -37,6 +37,7 @@
 
 - (NSMutableArray *)normalizeApps:(NSArray *)apps;
 - (NSString *)normalizedAssetURL:(NSString *)link;
+- (void)storeApps:(NSArray *)apps;
 
 - (NSData *)fetchData:(NSString *)urlString sourceName:(NSString *)name;
 
@@ -80,18 +81,21 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
 #pragma mark - Публичный API (по RSDataStore.h)
 
+// ВАЖНО: раньше здесь был ранний return при completion == nil —
+// и вызов loadCatalogWithCompletion:nil вообще не запускал загрузку.
+// Теперь загрузка идёт всегда, а блок вызывается только если он есть.
 + (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
-    if (!completion) return;
-
     [[RSDataStore sharedStore] fetchCatalogInternal:^(NSArray *loaded, NSString *message) {
         if (loaded && loaded.count > 0) {
-            completion(loaded, nil);
+            if (completion) completion(loaded, nil);
         } else {
-            NSString *msg = message ?: @"Не удалось загрузить каталог";
-            NSError *err = [NSError errorWithDomain:@"RetroStore" code:1001
-                          userInfo:[NSDictionary dictionaryWithObject:msg
-                                                              forKey:NSLocalizedDescriptionKey]];
-            completion(nil, err);
+            if (completion) {
+                NSString *msg = message ?: @"Не удалось загрузить каталог";
+                NSError *err = [NSError errorWithDomain:@"RetroStore" code:1001
+                              userInfo:[NSDictionary dictionaryWithObject:msg
+                                                                  forKey:NSLocalizedDescriptionKey]];
+                completion(nil, err);
+            }
         }
     }];
 }
@@ -136,6 +140,40 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
         }
     }
     return result;
+}
+
+#pragma mark - Запись каталога в стор
+
+// ГЛАВНАЯ ПРАВКА: раньше разобранные приложения уходили только в completion,
+// а _apps оставался пустым навсегда — отсюда «разобрано 9 записей» и 0 строк.
+// Теперь каталог оседает в сторе ДО постинга уведомления, чтобы подписчики
+// (refresh) уже видели данные.
+- (void)storeApps:(NSArray *)apps {
+    [self setAllApps:apps];
+
+    NSMutableArray *featured = [NSMutableArray array];
+    for (NSDictionary *app in apps) {
+        id flag = [app objectForKey:@"featured"];
+        BOOL want = NO;
+        if ([flag isKindOfClass:[NSNumber class]]) {
+            want = [flag boolValue];
+        } else if ([flag isKindOfClass:[NSString class]]) {
+            want = [(NSString *)flag boolValue]
+                || [(NSString *)flag isEqualToString:@"true"];
+        }
+        if (want) [featured addObject:app];
+    }
+    if (featured.count == 0 && apps.count > 0) {
+        // Если в каталоге нет поля featured — показываем первые три,
+        // чтобы вкладка «Обзор» не пустовала. Убери фолбэк, если не нужен.
+        for (NSUInteger i = 0; i < apps.count && i < 3; i++) {
+            [featured addObject:[apps objectAtIndex:i]];
+        }
+    }
+    [self setFeaturedApps:featured];
+
+    NSLog(@"[RSDataStore] в сторе: %lu приложений, %lu избранных",
+          (unsigned long)apps.count, (unsigned long)featured.count);
 }
 
 #pragma mark - Нормализация ссылок
@@ -285,6 +323,8 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 // Скачивает данные двумя способами. Первый — sendSynchronousRequest.
 // Если он вернул nil БЕЗ ошибки (наблюдали на практике) — второй шанс
 // через dataWithContentsOfURL, у него другой внутренний путь в CFNetwork.
+// ВАЖНО: у dataWithContentsOfURL нет таймаута — при мёртвой сети она
+// висит до 60 секунд. Это видно в логе (попытка 2 держалась минуту).
 - (NSData *)fetchData:(NSString *)urlString sourceName:(NSString *)name {
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
@@ -336,9 +376,8 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     [self trySources:sources index:0 completion:completion];
 }
 
-// Перебирает источники. На успех — отдаёт каталог и кэширует.
-// Когда сеть исчерпана — dev-файл, кэш, бандл.
-// Completion вызывается ровно один раз.
+// Перебирает источники. На успех — записывает каталог в стор, кэширует,
+// постит уведомление на main-потоке и отдаёт в completion ровно один раз.
 - (void)trySources:(NSArray *)sources
              index:(NSUInteger)index
         completion:(void (^)(NSArray *, NSString *))completion {
@@ -351,6 +390,7 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
         dispatch_async(dispatch_get_main_queue(), ^{
             if (apps.count > 0) {
+                [self storeApps:apps];
                 [self postCatalogUpdated];
                 if (completion) completion(apps, @"Нет связи — показан сохранённый каталог");
             } else {
@@ -397,6 +437,7 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
               (unsigned long)apps.count, sourceName);
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            [self storeApps:apps];
             [self postCatalogUpdated];
             if (completion) completion(apps, nil);
         });

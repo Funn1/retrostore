@@ -31,12 +31,16 @@
 }
 
 - (int)countForGroup:(NSString *)g {
+    NSLog(@"[RSCats] countForGroup START: %@", g);
+
     RSDataStore *store = [RSDataStore sharedStore];
     NSDictionary *map = [[self class] groupMap];
     int total = 0;
 
-    for (NSString *c in [map objectForKey:g])
+    for (NSString *c in [map objectForKey:g]) {
+        NSLog(@"[RSCats]   считаю %@", c);
         total += (int)[[store appsForCategory:c] count];
+    }
 
     if ([g isEqualToString:@"Другое"]) {
         for (NSString *c in [store categoryNames]) {
@@ -147,8 +151,17 @@
     [vc release];
 }
 
+// ВАЖНО: уведомление может прийти с фонового потока (загрузка каталога).
+// Вся работа с UIKit обязана идти только на main-потоке, иначе
+// reloadData с фона даёт случайные краши (objectForKey: по чужому объекту).
 - (void)updated:(NSNotification *)n {
-    [self refresh];
+    if ([NSThread isMainThread]) {
+        [self refresh];
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self refresh];
+        });
+    }
 }
 
 - (void)themeChanged:(NSNotification *)n {
@@ -161,6 +174,8 @@
 }
 
 - (void)refresh {
+    NSLog(@"[RSCats] refresh START, group=%@", _group ?: @"(корень)");
+
     RSDataStore *store = [RSDataStore sharedStore];
     NSDictionary *map = [[self class] groupMap];
 
