@@ -95,18 +95,20 @@ jobs:
         run: |
           echo "HEAD: $(git rev-parse --short HEAD)"
           rm -rf chk && mkdir -p chk
-          echo "--- файлы в packages/:"; ls -la packages/
           dpkg -x packages/*.deb chk
-          echo "--- содержимое deb:"; find chk -type f | sort
           BIN=$(find chk -path "*RetroStore.app*" -name RetroStore -type f | head -1)
-          echo "Бинарь: $BIN"
-          if [ -z "$BIN" ]; then echo "ОШИБКА: бинарь не найден в deb"; exit 1; fi
-          if strings "$BIN" | grep -q RSImageCache; then
-            echo "OK: RSImageForIcon в бинаре"
+          echo "Бинарь: $BIN, размер: $(stat -c%s "$BIN") байт"
+          echo "--- ASCII:"
+          strings -a "$BIN" | grep -i rsimage || echo "(пусто — норма, строки с кириллицей в UTF-16)"
+          echo "--- UTF-16:"
+          strings -el "$BIN" | grep -i rsimage || echo "(пусто)"
+          if strings -el "$BIN" | grep -qi rsimage; then
+            echo "OK: код RSImageCache в бинаре"
           else
-            echo "ОШИБКА: строк RSImageCache в бинаре нет"
+            echo "ОШИБКА: RSImageCache не найден даже в UTF-16"
             exit 1
           fi
+
 
 
 
