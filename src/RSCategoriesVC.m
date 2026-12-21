@@ -51,37 +51,6 @@
     return total;
 }
 
-#pragma mark - Иконки категорий
-
-// Иконки лежат на uCoz (HTTP): HTTPS-хосты на iOS 6 недоступны из-за TLS.
-// Файла на сайте нет — остаётся эмодзи, ничего не ломается.
-- (NSString *)iconURLForCategory:(NSString *)cat {
-    NSString *file = nil;
-
-    if ([cat isEqualToString:@"Игры"])              file = @"Games.png";
-    else if ([cat isEqualToString:@"Приложения"])   file = @"Apps.png";
-    else if ([cat isEqualToString:@"Другое"])       file = @"Other.png";
-    else if ([cat isEqualToString:@"Аркады"])       file = @"Arcade.png";
-    else if ([cat isEqualToString:@"Гонки"])        file = @"Racing.png";
-    else if ([cat isEqualToString:@"Головоломки"])  file = @"Puzzle.png";
-    else if ([cat isEqualToString:@"РПГ"])          file = @"RPG.png";
-    else if ([cat isEqualToString:@"Экшен"])        file = @"Action.png";
-    else if ([cat isEqualToString:@"Стратегии"])    file = @"Strategy.png";
-    else if ([cat isEqualToString:@"Симуляторы"])   file = @"Simulation.png";
-    else if ([cat isEqualToString:@"Интернет"])     file = @"Internet.png";
-    else if ([cat isEqualToString:@"Общение"])      file = @"Social.png";
-    else if ([cat isEqualToString:@"Видео"])        file = @"Video.png";
-    else if ([cat isEqualToString:@"Музыка"])       file = @"Music.png";
-    else if ([cat isEqualToString:@"Фото"])         file = @"Photo.png";
-    else if ([cat isEqualToString:@"Финансы"])      file = @"Finance.png";
-    else if ([cat isEqualToString:@"Обои"])         file = @"Wallpaper.png";
-    else if ([cat isEqualToString:@"Утилиты"])      file = @"Utilities.png";
-    else if ([cat isEqualToString:@"Твики"])        file = @"Tweaks.png";
-
-    if (!file) return nil;
-    return [NSString stringWithFormat:@"http://funn-rom.my1.ru/cats/%@", file];
-}
-
 #pragma mark - Жизненный цикл
 
 - (id)init {
@@ -212,6 +181,9 @@
 
 #pragma mark - Оформление
 
+// Категории помечаются эмодзи на цветном бейдже. Загрузки картинок нет:
+// в репо icons/ лежат иконки приложений от retrobuild.py, категорийных
+// файлов там нет, а фоновые запросы в 404 — лишний трафик.
 - (NSString *)emojiForCategory:(NSString *)cat {
     if ([cat isEqualToString:@"Игры"])         return @"🎮";
     if ([cat isEqualToString:@"Приложения"])   return @"📱";
@@ -315,12 +287,14 @@
     UILabel *letter = (UILabel *)[cell viewWithTag:10];
     UILabel *title = (UILabel *)[cell viewWithTag:11];
 
-    if (badge) badge.backgroundColor = [self colorForCategory:cat];
+    if (badge) {
+        badge.backgroundColor = [self colorForCategory:cat];
+        badge.image = nil;
+    }
     if (letter) {
         letter.text = [self emojiForCategory:cat];
         letter.hidden = NO;
     }
-    if (badge) badge.image = nil;
     if (title) {
         title.text = cat;
         title.textColor = [RSTheme primaryText];
@@ -342,28 +316,6 @@
         count = (int)[[[RSDataStore sharedStore] appsForCategory:cat] count];
     }
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%d", count];
-
-    // Своя иконка категории с uCoz. ВАЖНО: блок НЕ трогает self, _table и _cats —
-    // только ячейку, которую сам удерживает. Проверка актуальности — по метке
-    // категории внутри ячейки, поэтому ни зомби-контроллера, ни гонок с reuse.
-    NSString *iconUrl = [self iconURLForCategory:cat];
-    if (iconUrl) {
-        NSString *catName = cat;   // копия для блока — cat сам может быть переиспользован
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            UIImage *img = RSImageForIcon(iconUrl);
-            if (!img) return;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                UILabel *cur = (UILabel *)[cell viewWithTag:11];
-                if (!cur || ![cur.text isEqualToString:catName]) return;
-                UIImageView *b = (UIImageView *)[cell viewWithTag:9];
-                UILabel *l = (UILabel *)[cell viewWithTag:10];
-                if (b) b.image = img;
-                if (l) l.hidden = YES;
-            });
-        });
-    }
-
-    NSLog(@"[RSCats] cellForRow %ld: конец", (long)ip.row);
 
     return cell;
 }
