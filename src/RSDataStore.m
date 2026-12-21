@@ -92,24 +92,28 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
 #pragma mark - Публичный API (по RSDataStore.h)
 
-// ВАЖНО: один поток загрузки на весь процесс. Раньше два параллельных
-// вызова (видно в логе по двойной строке «запрос [1/1]») гоняли сеть
-// и постинг уведомлений дважды. Теперь второй вызов встаёт в очередь
-// и получает тот же результат.
+// Один поток загрузки на весь процесс: повторные вызовы встают в очередь
+// и получают тот же результат. Раньше два параллельных вызова гоняли сеть
+// и постинг уведомлений дважды.
 + (void)loadCatalogWithCompletion:(void (^)(NSArray *apps, NSError *error))completion {
     [[RSDataStore sharedStore] startOrJoinLoad:completion];
 }
 
 - (void)startOrJoinLoad:(void (^)(NSArray *apps, NSError *error))completion {
+    // ВАЖНО: блок, пришедший аргументом, живёт на СТЕКЕ вызывающего метода.
+    // addObject: делает retain, но для стекового блока это пустой жест —
+    // когда кадр стека умирает (viewDidLoad вернулся), память блока
+    // перезаписывается. Вызов такого блока позже = SIGSEGV в libobjc
+    // (это и был краш билда 9b7ebe1). Поэтому только [copy] — на кучу.
     if (_loading) {
-        if (completion) [_pendingCompletions addObject:completion];
+        if (completion) [_pendingCompletions addObject:[completion copy]];
         return;
     }
 
     _loading = YES;
     [_pendingCompletions release];
     _pendingCompletions = [[NSMutableArray alloc] init];
-    if (completion) [_pendingCompletions addObject:completion];
+    if (completion) [_pendingCompletions addObject:[completion copy]];
 
     [self fetchCatalogInternal:^(NSArray *loaded, NSString *message) {
         NSArray *waiting = [[_pendingCompletions copy] autorelease];
@@ -130,7 +134,7 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 }
 
 // ГЕТТЕРЫ С ЗАЩИТОЙ: если ivar повреждён (over-release где-то выше),
-// вместо краша — громкая строка в лог с классом повреждения.
+// вместо краша — строка в лог с классом повреждения.
 - (NSArray *)allApps {
     if (![_apps isKindOfClass:[NSArray class]]) {
         NSLog(@"[RSDataStore] ПОВРЕЖДЕНИЕ: _apps имеет класс %@ вместо массива",
@@ -143,7 +147,7 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 // ВАЖНО: ivar обязан ВЛАДЕТЬ своим массивом. Раньше здесь был
 // [NSMutableArray arrayWithArray:] без retain — автозащищённый объект
 // умирал в конце runloop-цикла, _apps указывал на мёртвую память,
-// и первый же for-in падал с unrecognized selector (цвет/строка вместо массива).
+// и первый же for-in падал с unrecognized selector.
 - (void)setAllApps:(NSArray *)apps {
     if (![apps isKindOfClass:[NSArray class]]) {
         NSLog(@"[RSDataStore] ПОВРЕЖДЕНИЕ: в setAllApps передан %@ вместо массива",
@@ -257,6 +261,7 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
 #pragma mark - Нормализация ссылок
 
+// Относительные ссылки из apps.json достраиваются до ASSETS_BASE.
 - (NSString *)normalizedAssetURL:(NSString *)link {
     if (!link || link.length == 0) return nil;
 
@@ -399,11 +404,10 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
 
 #pragma mark - Сетевая загрузка: два метода на пробу
 
-// Скачивает данные двумя способами. Первый — sendSynchronousRequest.
-// Если он вернул nil БЕЗ ошибки (наблюдали на практике) — второй шанс
-// через dataWithContentsOfURL, у него другой внутренний путь в CFNetwork.
-// ВАЖНО: у dataWithContentsOfURL нет таймаута — при мёртвой сети он
-// висит до 60 секунд. Это дешевле, чем потеря каталога, поэтому оставлено.
+// Попытка 1 — sendSynchronousRequest (на этом телефоне падает молча),
+// попытка 2 — dataWithContentsOfURL (другой путь в CFNetwork, выручает).
+// У dataWithContentsOfURL нет таймаута: при мёртвой сети висит до 60 секунд.
+// Это дешевле, чем потеря каталога, поэтому оставлено.
 - (NSData *)fetchData:(NSString *)urlString sourceName:(NSString *)name {
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
@@ -416,7 +420,6 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     [req setTimeoutInterval:REQUEST_TIMEOUT];
     [req setValue:@"RetroStore/1.0 (iOS 6)" forHTTPHeaderField:@"User-Agent"];
 
-    // Попытка 1: классический синхронный запрос
     NSHTTPURLResponse *resp = nil;
     NSError *err = nil;
     NSData *data = [NSURLConnection sendSynchronousRequest:req
@@ -436,7 +439,6 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
           err ? err.domain : @"-",
           err ? (long)err.code : 0L);
 
-    // Попытка 2: резервный путь — важно при err==nil && data==nil
     NSData *data2 = [NSData dataWithContentsOfURL:url];
     if (data2 && data2.length > 0) {
         NSLog(@"[RSDataStore] %@: попытка 2 (dataWithContentsOfURL) ОК, байт %lu",
@@ -461,7 +463,6 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
              index:(NSUInteger)index
         completion:(void (^)(NSArray *, NSString *))completion {
 
-    // Сетевые источники исчерпаны — локальные
     if (index >= sources.count) {
         NSLog(@"[RSDataStore] сетевые источники исчерпаны — беру локальные");
         NSMutableArray *local = [self loadLocalCatalog];
