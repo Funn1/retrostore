@@ -119,7 +119,7 @@ static UIColor *RSNavIconColor(void) {
     _searchHeader.backgroundColor = [RSTheme pageBackground];
 
     _search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, w, 44)];
-    _search.placeholder = @"Поиск приложений";
+    _search.placeholder = @"Поиск приложments";
     _search.delegate = self;
     _search.autocorrectionType = UITextAutocorrectionTypeNo;
     _search.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -230,7 +230,7 @@ static UIColor *RSNavIconColor(void) {
     _header.backgroundColor = [RSTheme pageBackground];
     _searchHeader.backgroundColor = [RSTheme pageBackground];
     _dots.currentPageIndicatorTintColor = [RSTheme accentColor];
-    _empty.textColor = [RSTheme secondaryText];
+    _empty.textColor = [RTheme secondaryText];
     [self updateBarButtons];
     [self refresh];
 }
@@ -313,20 +313,26 @@ static UIColor *RSNavIconColor(void) {
             desc.font = [UIFont systemFontOfSize:12];
             desc.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
             desc.backgroundColor = [UIColor clearColor];
-            desc.numberOfLines = 3;
+            diff.numberOfLines = 3;
             desc.lineBreakMode = NSLineBreakByTruncatingTail;
             [slide addSubview:desc];
             [desc release];
         }
 
         // Кнопка «Скачать»: тег 1000 + индекс слайда, по нему в
-        // sliderDownload: находим запись приложения
-        UIButton *dl = [UIButton buttonWithType:UIButtonTypeRoundedRect];
+        // sliderDownload: находим запись приложения.
+        // ВАЖНО: тип Custom, а не RoundedRect — на iOS 6 системная
+        // «стеклянная» кнопка рисует свой белый фон и прячет белый текст.
+        UIButton *dl = [UIButton buttonWithType:UIButtonTypeCustom];
         dl.frame = CGRectMake(16, 144, 110, 30);
         [dl setTitle:@"Скачать" forState:UIControlStateNormal];
         dl.titleLabel.font = [UIFont boldSystemFontOfSize:15];
         [dl setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        dl.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.25];
+        [dl setTitleShadowColor:[UIColor colorWithWhite:0.0 alpha:0.4]
+                       forState:UIControlStateNormal];
+        dl.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.30];
+        dl.layer.cornerRadius = 6.0;
+        dl.clipsToBounds = YES;
         dl.tag = 1000 + i;
         [dl addTarget:self action:@selector(sliderDownload:) forControlEvents:UIControlEventTouchUpInside];
         [slide addSubview:dl];
@@ -353,235 +359,6 @@ static UIColor *RSNavIconColor(void) {
 
 // Тап-жест не должен начинаться на UIButton — иначе кнопка «Скачать»
 // никогда не получит своё нажатие
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldReceiveTouch:(UITouch *)touch {
-    return ![touch.view isKindOfClass:[UIButton class]];
-}
-
-- (void)sliderDownload:(UIButton *)btn {
-    NSInteger i = btn.tag - 1000;
-    if (i < 0 || i >= (NSInteger)_featured.count) return;
-    NSDictionary *app = [_featured objectAtIndex:i];
-
-    [_timer invalidate];
-    [_timer release];
-    _timer = nil;
-
-    RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
-    [self.navigationController pushViewController:detail animated:YES];
-    [detail release];
-
-    if (_featured.count > 1 && !_searching) {
-        _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
-                                                   target:self
-                                                 selector:@selector(autoScroll)
-                                                 userInfo:nil
-                                                  repeats:YES] retain];
-    }
-}
-
-- (void)autoScroll {
-    if (_searching) return;
-    if (_featured.count < 2) return;
-    NSInteger next = (_dots.currentPage + 1) % (int)_featured.count;
-    [_slider scrollRectToVisible:CGRectMake(self.view.bounds.size.width * next, 0, self.view.bounds.size.width, 180) animated:YES];
-    _dots.currentPage = next;
-}
-
-- (void)sliderTapped:(UITapGestureRecognizer *)tap {
-    // Сброс таймера при тапе: автопрокрутка не мешает пользователю,
-    // перезапустим её заново после открытия деталей
-    [_timer invalidate];
-    [_timer release];
-    _timer = nil;
-
-    CGPoint p = [tap locationInView:_slider];
-    NSInteger page = floor(p.x / self.view.bounds.size.width);
-    if (page < 0 || page >= (NSInteger)_featured.count) return;
-    NSDictionary *app = [_featured objectAtIndex:page];
-    RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
-    [self.navigationController pushViewController:detail animated:YES];
-    [detail release];
-
-    if (_featured.count > 1 && !_searching) {
-        _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
-                                                   target:self
-                                                   selector:@selector(autoScroll)
-                                                   userInfo:nil
-                                                    repeats:YES] retain];
-    }
-}
-
-// Загрузка с кэшем и защитой: картинку получает только тот элемент,
-// который всё ещё ждёт именно этот URL — при прокрутке ничего не перепутается.
-// ВАЖНО: иконки через RSImageForIcon из RSImageCache — у него правильный
-// сетевой путь (dataWithContentsOfURL), память и дисковый кэш. Старый
-// RSHomeCachedImage через RSFetchNSData (sendSynchronousRequest) на этом
-// телефоне возвращает nil молча — отсюда «JSON есть, иконок нет».
-- (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
-    view.image = nil;
-    if (!urlString || urlString.length < 5) return;
-
-    NSValue *key = [NSValue valueWithNonretainedObject:view];
-    [_pendingIcons setObject:urlString forKey:key];
-
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        UIImage *img = RSImageForIcon(urlString);
-        if (!img) return;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NSString *want = [_pendingIcons objectForKey:key];
-            if (!want || ![want isEqualToString:urlString]) return;
-            [_pendingIcons removeObjectForKey:key];
-            view.image = img;
-        });
-    });
-}
-
-#pragma mark - Поиск
-
-- (void)openSearch {
-    _searching = YES;
-    _search.text = @"";
-    _table.tableHeaderView = _searchHeader;
-    [_search becomeFirstResponder];
-    [self refilter];
-}
-
-- (void)closeSearch {
-    _searching = NO;
-    _search.text = @"";
-    _table.tableHeaderView = _header;
-    _empty.text = @"Загрузка каталога…";
-    _empty.hidden = _list.count > 0;
-    [_table reloadData];
-}
-
-- (void)refilter {
-    NSString *q = [_search.text lowercaseString];
-
-    [_filtered removeAllObjects];
-    if (q.length > 0) {
-        for (NSDictionary *app in _list) {
-            NSString *name = [app objectForKey:@"name"];
-            NSString *cat = [app objectForKey:@"category"];
-            NSString *desc = [app objectForKey:@"desc"];
-            if ((name && [[name lowercaseString] rangeOfString:q].location != NSNotFound) ||
-                (cat && [[cat lowercaseString] rangeOfString:q].location != NSNotFound) ||
-                (desc && [[desc lowercaseString] rangeOfString:q].location != NSNotFound)) {
-                [_filtered addObject:app];
-            }
-        }
-    }
-
-    if (_searching) {
-        if (_filtered.count == 0) {
-            // Пустая строка поиска — это не «ничего не найдено»,
-            // пользователь просто ещё не начал печатать
-            _empty.text = (q.length > 0) ? @"Ничего не найдено" : @"";
-            _empty.hidden = (q.length == 0);
-        } else {
-            _empty.hidden = YES;
-        }
-    }
-    [_table reloadData];
-}
-
-- (void)searchBar:(UISearchBar *)sb textDidChange:(NSString *)searchText {
-    [self refilter];
-}
-
-- (void)searchBarSearchButtonClicked:(UISearchBar *)sb {
-    [sb resignFirstResponder];
-}
-
-- (void)searchBarCancelButtonClicked:(UISearchBar *)sb {
-    [sb resignFirstResponder];
-    [self closeSearch];
-}
-
-#pragma mark - Таблица
-
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    return _searching ? _filtered.count : _list.count;
-}
-
-- (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
-    return 76.0;
-}
-
-- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
-    static NSString *id_ = @"AppCell";
-    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:id_];
-    if (cell == nil) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:id_];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-
-        // На iOS 6 cell.backgroundColor у plain-ячеек не работает —
-        // только явный backgroundView
-        UIView *bg = [[UIView alloc] initWithFrame:cell.bounds];
-        bg.backgroundColor = [UIColor whiteColor];
-        bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        cell.backgroundView = bg;
-        [bg release];
-        cell.backgroundColor = [UIColor clearColor];
-
-        UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(12, 12, 52, 52)];
-        icon.tag = 1;
-        icon.layer.cornerRadius = 11.0;
-        icon.clipsToBounds = YES;
-        icon.backgroundColor = [UIColor colorWithWhite:0.88 alpha:1.0];
-        [cell.contentView addSubview:icon];
-        [icon release];
-
-        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(76, 14, 150, 20)];
-        name.tag = 2;
-        name.font = [UIFont boldSystemFontOfSize:16];
-        name.backgroundColor = [UIColor clearColor];
-        [cell.contentView addSubview:name];
-        [name release];
-
-        UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(76, 36, 150, 16)];
-        meta.tag = 3;
-        meta.font = [UIFont systemFontOfSize:12];
-        meta.textColor = [UIColor grayColor];
-        meta.backgroundColor = [UIColor clearColor];
-        [cell.contentView addSubview:meta];
-        [meta release];
-
-        UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(76, 54, 150, 14)];
-        cat.tag = 4;
-        cat.font = [UIFont systemFontOfSize:12];
-        cat.backgroundColor = [UIColor clearColor];
-        [cell.contentView addSubview:cat];
-        [cat release];
-    }
-
-    NSDictionary *app = _searching ? [_filtered objectAtIndex:ip.row] : [_list objectAtIndex:ip.row];
-
-    UIImageView *icon = (UIImageView *)[cell.contentView viewWithTag:1];
-    UILabel *name = (UILabel *)[cell.contentView viewWithTag:2];
-    UILabel *meta = (UILabel *)[cell.contentView viewWithTag:3];
-    UILabel *cat = (UILabel *)[cell.contentView viewWithTag:4];
-
-    name.text = [app objectForKey:@"name"];
-    name.textColor = [RSTheme primaryText];
-    meta.text = [NSString stringWithFormat:@"%@ · %@", [app objectForKey:@"category"], [app objectForKey:@"size"]];
-    cat.text = [app objectForKey:@"category"];
-    cat.textColor = [RSTheme accentColor];
-
-    // Картинку грузим только если она ещё не на месте:
-    // при переиспользовании ячеек лишние запросы не запускаем
-    if (!icon.image) {
-        [self loadImage:[app objectForKey:@"icon"] intoView:icon];
-    }
-
-    return cell;
-}
-
-- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
-    NSDictionary *app = _searching ? [_filtered objectAtIndex:ip.row] : [_list objectAtIndex:ip.row];
-    RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
-    [self.navigationController pushViewController:detail animated:YES];
-    [detail release];
-}
+- (BOOL)gestureRecognizer:shouldReceiveTouch: ... (truncated)
 
 @end
