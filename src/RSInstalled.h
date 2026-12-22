@@ -11,7 +11,66 @@ __attribute__((unused)) static void RSLogLine(NSString *line) {
     if (f) { fprintf(f, "%s", [out UTF8String]); fclose(f); }
 }
 
+#pragma mark - Проверка установки через Info.plist
+
+// Читает Info.plist бандла и убеждается, что это ТО САМОЕ приложение:
+// совпадает идентификатор (для проверки по bundleId) или имя (для резерва).
+// Раньше проверка была только «существует ли папка /Applications/<имя>.app» —
+// из-за этого в «Установленные» попадали чужие бандлы: папка с похожим
+// именем существовала, а приложения из каталога там не было.
+static NSDictionary *RSInstalledBundleInfo(NSDictionary *app) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+
+    NSString *bid = [app objectForKey:@"bundleId"];
+    if (!bid || bid.length == 0) bid = [app objectForKey:@"bundle"];
+    NSString *name = [app objectForKey:@"name"];
+
+    // 1) Точное совпадение по bundleId
+    if (bid && bid.length > 0) {
+        NSString *dir = [@"/Applications" stringByAppendingPathComponent:
+                         [bid stringByAppendingPathExtension:@"app"]];
+        if ([fm fileExistsAtPath:dir]) {
+            NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:
+                                  [dir stringByAppendingPathComponent:@"Info.plist"]];
+            NSString *real = [info objectForKey:@"CFBundleIdentifier"];
+            if (real && [real isEqualToString:bid]) return info;
+        }
+    }
+
+    // 2) Резерв по имени — только с проверкой содержимого plist
+    if (name && name.length > 0) {
+        NSString *dir = [@"/Applications" stringByAppendingPathComponent:
+                         [name stringByAppendingPathExtension:@"app"]];
+        if ([fm fileExistsAtPath:dir]) {
+            NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:
+                                  [dir stringByAppendingPathComponent:@"Info.plist"]];
+            if (info) {
+                NSString *real = [info objectForKey:@"CFBundleIdentifier"];
+                NSString *disp = [info objectForKey:@"CFBundleDisplayName"];
+                NSString *bn   = [info objectForKey:@"CFBundleName"];
+                if ((real && [real isEqualToString:name]) ||
+                    (disp && [disp isEqualToString:name]) ||
+                    (bn   && [bn   isEqualToString:name])) return info;
+            }
+        }
+    }
+    return nil;
+}
+
+__attribute__((unused)) static BOOL RSBundleReallyInstalled(NSDictionary *app) {
+    return RSInstalledBundleInfo(app) != nil;
+}
+
 __attribute__((unused)) static NSString *RSInstalledVersionForApp(NSDictionary *app) {
+    // Приоритет: реальная версия из Info.plist установленного бандла
+    NSDictionary *info = RSInstalledBundleInfo(app);
+    if (info) {
+        NSString *v = [info objectForKey:@"CFBundleShortVersionString"];
+        if (!v || v.length == 0) v = [info objectForKey:@"CFBundleVersion"];
+        if (v && v.length > 0) return v;
+    }
+
+    // Запасной источник: installed.plist от RetroHelper
     NSString *bid = [app objectForKey:@"bundleId"];
     if (!bid || bid.length == 0) bid = [app objectForKey:@"bundle"];
     NSString *name = [app objectForKey:@"name"];
@@ -85,21 +144,4 @@ __attribute__((unused)) static NSString *RSRepoTailForURL(NSString *urlString) {
     NSRange br = [after rangeOfString:@"/"];
     if (br.location == NSNotFound) return nil;
     return [after substringFromIndex:NSMaxRange(br)];
-}
-
-__attribute__((unused)) static BOOL RSBundleReallyInstalled(NSDictionary *app) {
-    NSString *bid = [app objectForKey:@"bundleId"];
-    if (!bid || bid.length == 0) bid = [app objectForKey:@"bundle"];
-    NSString *name = [app objectForKey:@"name"];
-    NSString *dir = nil;
-
-    if (bid && bid.length > 0) {
-        dir = [NSString stringWithFormat:@"/Applications/%@.app", bid];
-        if ([[NSFileManager defaultManager] fileExistsAtPath:dir]) return YES;
-    }
-    if (name && name.length > 0) {
-        dir = [NSString stringWithFormat:@"/Applications/%@.app", name];
-        return [[NSFileManager defaultManager] fileExistsAtPath:dir];
-    }
-    return NO;
 }

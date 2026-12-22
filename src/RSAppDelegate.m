@@ -114,6 +114,37 @@
         [bar setTitleTextAttributes:titleAttrs];
     }
 
+    // Кнопки навбара в Flat: белые кнопки с белым текстом не читаются.
+    // В Flat текст кнопок — тёмный. В классике сбрасываем на системный.
+    // appearance покрывает кнопки, созданные ПОСЛЕ этой установки
+    // (будущие push-переходы), прямой проход ниже — уже существующие.
+    NSDictionary *buttonAttrs = nil;
+    if (modern) {
+        buttonAttrs = [NSDictionary dictionaryWithObject:
+                       [UIColor colorWithWhite:0.10 alpha:1.0]
+                       forKey:UITextAttributeTextColor];
+    }
+    [[UIBarButtonItem appearance] setTitleTextAttributes:buttonAttrs
+                                                forState:UIControlStateNormal];
+
+    for (UINavigationController *n in navs) {
+        for (UIViewController *vc in [n viewControllers]) {
+            UINavigationItem *item = vc.navigationItem;
+            if (!item) continue;
+
+            for (UIBarButtonItem *b in [item leftBarButtonItems]) {
+                [b setTitleTextAttributes:buttonAttrs forState:UIControlStateNormal];
+            }
+            for (UIBarButtonItem *b in [item rightBarButtonItems]) {
+                [b setTitleTextAttributes:buttonAttrs forState:UIControlStateNormal];
+            }
+            if (item.backBarButtonItem) {
+                [item.backBarButtonItem setTitleTextAttributes:buttonAttrs
+                                                      forState:UIControlStateNormal];
+            }
+        }
+    }
+
     UITabBar *bar = self.tabBar.tabBar;
     if (modern) {
         [bar setBackgroundImage:[RSTheme solidImageWithColor:[UIColor whiteColor]]];
@@ -142,6 +173,5 @@
     [_window release];
     [super dealloc];
 }
-
 
 @end

@@ -354,7 +354,8 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateHighlighted];
     }
-    [btn setTitle:@"СКАЧАТЬ" forState:UIControlStateNormal];
+    // Заголовок по умолчанию: приложение не установлено — предлагаем установить
+    [btn setTitle:@"УСТАНОВИТЬ" forState:UIControlStateNormal];
     [btn addTarget:self action:@selector(downloadTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:btn];
     _btn = [btn retain];
@@ -367,7 +368,9 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     }
     if (instVer) {
         BOOL actual = RSVersionsSame(instVer, [_app objectForKey:@"version"]);
-        [btn setTitle:(actual ? @"СКАЧАТЬ ЗАНОВО" : @"ОБНОВИТЬ") forState:UIControlStateNormal];
+        // Актуальная версия стоит — «УСТАНОВЛЕНО» (тап не запустит скачивание),
+        // устаревшая — «ОБНОВИТЬ»
+        [btn setTitle:(actual ? @"УСТАНОВЛЕНО" : @"ОБНОВИТЬ") forState:UIControlStateNormal];
 
         UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(114, 172, w - 134, 18)];
         st.font = [UIFont systemFontOfSize:12];
@@ -617,6 +620,23 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
 }
 
 - (void)downloadTapped {
+    // Приложение уже стоит в актуальной версии — качать нечего.
+    // Кнопка при этом называется «УСТАНОВЛЕНО», но остаётся активной:
+    // тап объясняет, почему ничего не происходит
+    NSString *instVerNow = RSInstalledVersionForApp(_app);
+    if (instVerNow && RSBundleReallyInstalled(_app) &&
+        RSVersionsSame(instVerNow, [_app objectForKey:@"version"])) {
+        UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Уже установлено"
+                                                    message:[NSString stringWithFormat:@"%@ версии %@ стоит на устройстве.",
+                                                             [_app objectForKey:@"name"], instVerNow]
+                                                   delegate:nil
+                                          cancelButtonTitle:@"Ок"
+                                          otherButtonTitles:nil];
+        [a show];
+        [a release];
+        return;
+    }
+
     NSString *raw = [self downloadURLString];
     if (!raw || raw.length < 5) {
         UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Нет ссылки"
