@@ -117,7 +117,6 @@ static UIImage *RSIconSearch(UIColor *color) {
 // Настройки — шестерёнка: внешнее кольцо, 8 зубцов, центр
 static UIImage *RSIconGear(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(28, 28), NO, 0);
-    CGContextRef c = UIGraphicsGetCurrentContext();
     [color setStroke];
 
     CGPoint center = CGPointMake(14, 14);
