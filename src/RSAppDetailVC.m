@@ -340,7 +340,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     // На iOS 6 это единственный способ гарантированно получить цветной фон
     // и читаемый белый заголовок
     UIButton *btn = [UIButton buttonWithType:(modern ? UIButtonTypeCustom : UIButtonTypeRoundedRect)];
-    btn.frame = CGRectMake(114, 132, 150, 34);
+    btn.frame = CGRectMake(114, 140, 150, 34);
     btn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
     if (modern) {
         [btn setBackgroundImage:[RSTheme solidImageWithColor:[RSTheme accentColor]]
