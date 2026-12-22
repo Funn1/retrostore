@@ -69,7 +69,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
 
 #pragma mark - Круговой прогресс (как в App Store)
 
-// Кольцо с процентами внутри. ПРАВКА: и кольцо, и метка позиционируются
+// Кольцо с процентами внутри. И кольцо, и метка позиционируются
 // из layoutSubviews по одним и тем же координатам — рассинхрон невозможен.
 @interface RSCircleProgressView : UIView {
     CAShapeLayer *_bar;
@@ -86,7 +86,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     self = [super initWithFrame:frame];
     if (self) {
         // Единственное кольцо: полупрозрачный контур, поверх которого
-        // растёт белая дуга прогресса. Отдельная белая подложка убрана.
+        // растёт белая дуга прогресса
         _bar = [CAShapeLayer layer];
         _bar.strokeColor = [[UIColor colorWithWhite:1.0 alpha:0.15] CGColor];
         _bar.fillColor = [[UIColor clearColor] CGColor];
@@ -97,8 +97,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         _bar.transform = CATransform3DMakeRotation(-M_PI / 2, 0, 0, 1);
         [self.layer addSublayer:_bar];
 
-        // Метка процентов: создаётся пустой, точный фрейм задаёт
-        // updateRingLayout — ровно по контуру кольца
+        // Метка процентов: точный фрейм задаёт updateRingLayout
         _label = [[UILabel alloc] initWithFrame:CGRectZero];
         _label.textAlignment = NSTextAlignmentCenter;
         _label.textColor = [UIColor whiteColor];
@@ -113,8 +112,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     return self;
 }
 
-// Кольцо и метка считаются от одних и тех же bounds вью: центр кольца
-// и центр метки совпадают всегда, при любом размере кружка
+// Кольцо и метка считаются от одних и тех же bounds вью
 - (void)updateRingLayout {
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;
@@ -361,7 +359,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     _btn = [btn retain];
 
     // Статус установки: запись в installed.plist верим только вместе
-    // с живым пакетом в /Applications — записи от старых тестов игнорируем
+    // с живым пакетом на диске — записи от старых тестов игнорируем
     NSString *instVer = RSInstalledVersionForApp(_app);
     if (instVer && !RSBundleReallyInstalled(_app)) {
         instVer = nil;
@@ -1042,8 +1040,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
             return;
         }
 
-        // Передаём хелперу идентификатор и версию — он запишет их в installed.plist,
-        // чтобы на карточке появилась метка установленной версии
+        // Передаём хелперу идентификатор и версию — он запишет их в installed.plist
         NSString *ident = [_app objectForKey:@"bundle"];
         if (!ident || ident.length == 0) ident = [_app objectForKey:@"bundleId"];
         if (!ident || ident.length == 0) ident = [_app objectForKey:@"id"];
@@ -1065,8 +1062,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         int rc = system([cmd UTF8String]);
 
-        // Иконка появляется сразу, а не через минуту:
-        // uicache сбрасывает кэш иконок SpringBoard, и он подхватывает новое приложение
+        // Иконка появляется сразу, а не через минуту
         if (rc == 0) {
             system("uicache");
         }
@@ -1075,6 +1071,16 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
             [self removeInstallOverlay];
 
             if (rc == 0) {
+                // Пересобираем индекс: приложение теперь реально лежит на диске.
+                // Без этого карточка и списки продолжают пользоваться кэшем,
+                // собранным до установки
+                RSInstalledReloadCache();
+
+                // Сообщаем всем, что набор установленных изменился:
+                // вкладка «Установленные» обновится сразу, без перезапуска
+                [[NSNotificationCenter defaultCenter] postNotificationName:RSInstalledChangedNotification
+                                                                    object:nil];
+
                 // Кнопка сразу показывает, что приложение установлено
                 [_btn setTitle:@"УСТАНОВЛЕНО" forState:UIControlStateNormal];
 

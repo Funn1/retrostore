@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #define RS_INSTALLED_PLIST @"/var/mobile/Library/RetroStore/installed.plist"
+#define RSInstalledChangedNotification @"RSInstalledChanged"
 
 __attribute__((unused)) static void RSLogLine(NSString *line) {
     NSString *p = @"/var/mobile/Media/Downloads/RetroStore/app.log";

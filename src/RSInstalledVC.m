@@ -32,8 +32,8 @@
 #pragma mark - Жизненный цикл
 
 - (void)loadView {
-    // ВАЖНО: не присваиваем alloc-объект напрямую в self.view —
-    // retain-сеттер оставит лишний retain навсегда (утечка).
+    // Не присваиваем alloc-объект напрямую в self.view —
+    // retain-сеттер оставит лишний retain навсегда (утечка)
     UIView *root = [[UIView alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.view = root;
     [root release];
@@ -69,6 +69,10 @@
                                              selector:@selector(themeChanged:)
                                                  name:RSThemeChangedNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(installedChanged:)
+                                                 name:RSInstalledChangedNotification
+                                               object:nil];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -77,12 +81,13 @@
 }
 
 - (void)refresh {
-    // Пересканируем /Applications: после установки/удаления индекс устарел
+    // Пересканируем /Applications и /var/mobile/Applications:
+    // после установки/удаления индекс устарел
     RSInstalledReloadCache();
 
     // Берём весь каталог и оставляем только те записи, чей бандл реально
     // стоит на устройстве. Критерий тот же, что у кнопки на карточке —
-    // RSBundleReallyInstalled, поэтому список и кнопки не разойдутся.
+    // RSBundleReallyInstalled, поэтому список и кнопки не разойдутся
     NSArray *all = [[RSDataStore sharedStore] allApps];
     NSMutableArray *installed = [NSMutableArray array];
     for (id obj in all) {
@@ -102,9 +107,18 @@
     [_table reloadData];
 }
 
-// Уведомление может прийти с фонового потока (загрузка каталога).
-// Вся работа с UIKit — только на main-потоке.
+// Уведомления могут прийти с фонового потока — UIKit только на main
 - (void)catalogUpdated:(NSNotification *)n {
+    if ([NSThread isMainThread]) {
+        [self refresh];
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self refresh];
+        });
+    }
+}
+
+- (void)installedChanged:(NSNotification *)n {
     if ([NSThread isMainThread]) {
         [self refresh];
     } else {
@@ -123,8 +137,8 @@
 
 #pragma mark - Загрузка иконок без гонки
 
-// Тот же механизм, что в RSAppListVC: ключ — NSValue вокруг view,
-// проверка URL при возврате, чтобы при reuse ячейка не получила чужую иконку.
+// Ключ — NSValue вокруг view, проверка URL при возврате:
+// при reuse ячейка не получит чужую иконку
 - (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
     view.image = nil;
     if (!urlString || urlString.length < 5) return;
@@ -201,7 +215,7 @@
         [cell.contentView addSubview:inst];
         [inst release];
 
-        // Версия справа — установленная версия, если известна
+        // Версия справа — установленная, если известна
         UILabel *ver = [[UILabel alloc] initWithFrame:CGRectMake(cell.bounds.size.width - 78, 14, 66, 16)];
         ver.tag = 5;
         ver.font = [UIFont systemFontOfSize:12];
@@ -236,8 +250,7 @@
     inst.hidden = NO;
     inst.text = @"УСТАНОВЛЕНО";
 
-    // Показываем реально установленную версию, а не из каталога —
-    // так сразу видно, устарела ли копия
+    // Показываем реально установленную версию, а не из каталога
     NSString *instVer = RSInstalledVersionForApp(app);
     ver.text = instVer ? instVer : [app objectForKey:@"version"];
     if (!ver.text || ver.text.length == 0) ver.text = @"";

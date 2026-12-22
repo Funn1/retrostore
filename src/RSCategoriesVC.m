@@ -3,7 +3,6 @@
 #import "RSAppListVC.h"
 #import "RSInstalled.h"
 #import "RSTheme.h"
-#import "RSThemeSettingsVC.h"
 #import "RSImageCache.h"
 
 @implementation RSCategoriesVC {
@@ -94,11 +93,8 @@
         : [UIColor colorWithRed:0.75 green:0.75 blue:0.75 alpha:1.0];
     [self.view addSubview:_table];
 
-    self.navigationItem.rightBarButtonItem = [[[UIBarButtonItem alloc]
-        initWithTitle:@"Настройки"
-        style:UIBarButtonItemStyleBordered
-        target:self
-        action:@selector(openSettings)] autorelease];
+    // Кнопка «Настройки» в навбаре удалена: настройки живут отдельной
+    // вкладкой внизу, дублировать переход не нужно
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(updated:)
@@ -109,12 +105,6 @@
                                                  name:RSThemeChangedNotification
                                                object:nil];
     [self refresh];
-}
-
-- (void)openSettings {
-    RSThemeSettingsVC *vc = [[RSThemeSettingsVC alloc] init];
-    [self.navigationController pushViewController:vc animated:YES];
-    [vc release];
 }
 
 // ВАЖНО: уведомление может прийти с фонового потока (загрузка каталога).
