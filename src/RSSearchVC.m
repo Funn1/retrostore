@@ -204,29 +204,13 @@ static NSString *RSNormalizeQuery(NSString *q) {
     return out;
 }
 
-// Совпадение по началу слова: запрос должен быть префиксом самого
-// названия или любого слова внутри него. Поиск «в любом месте»
-// («Shazam» по «h») сбивает с толку — в магазине ищут с начала
+// Строгое совпадение: название ДОЛЖНО начинаться с запроса,
+// без учёта регистра. Никакого поиска «в середине названия» —
+// оттуда лезли Shazam и «случайные» совпадения
 static BOOL RSNameMatches(NSString *normName, NSString *q) {
-    if (normName.length == 0 || q.length == 0) return NO;
-    if ([normName hasPrefix:q]) return YES;
-
-    // Каждое слово названия (после пробела, точки, дефиса и т. п.)
-    NSUInteger len = normName.length;
-    for (NSUInteger i = 1; i < len; i++) {
-        unichar prev = [normName characterAtIndex:i - 1];
-        unichar cur  = [normName characterAtIndex:i];
-        BOOL prevIsSep = (prev == ' ' || prev == '-' || prev == '.' || prev == '_');
-        if (prevIsSep && (len - i) >= q.length) {
-            NSString *tail = [normName substringWithRange:NSMakeRange(i, q.length)];
-            if ([tail compare:q options:NSCaseInsensitiveSearch] == NSOrderedSame) {
-                return YES;
-            }
-        }
-        // cur не используется дальше по циклу — это ок, проверяем только границу
-        (void)cur;
-    }
-    return NO;
+    if (normName.length < q.length || q.length == 0) return NO;
+    NSString *head = [normName substringWithRange:NSMakeRange(0, q.length)];
+    return [head compare:q options:NSCaseInsensitiveSearch] == NSOrderedSame;
 }
 
 - (void)refilter {
@@ -234,14 +218,15 @@ static BOOL RSNameMatches(NSString *normName, NSString *q) {
 
     [_filtered removeAllObjects];
     if (q.length > 0) {
-        // Ищем только по названию: в описаниях много латинских слов,
-        // из-за них одиночные буквы находили «чужие» приложения
         for (NSDictionary *app in _list) {
             NSString *name = [app objectForKey:@"name"];
             if (!name) continue;
             NSString *norm = RSNormalizeQuery(name);
             if (RSNameMatches(norm, q)) {
                 [_filtered addObject:app];
+                // Печать каждого совпадения: если выдача снова удивит,
+                // по логу будет видно, какое название и что за запрос
+                NSLog(@"[RSSearch] матч: '%@' по запросу '%@'", name, q);
             }
         }
     }
