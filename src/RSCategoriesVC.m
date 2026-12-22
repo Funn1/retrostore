@@ -20,7 +20,7 @@
 + (NSDictionary *)groupMap {
     return [NSDictionary dictionaryWithObjectsAndKeys:
             [NSArray arrayWithObjects:@"Аркады", @"Гонки", @"Головоломки", @"РПГ", @"Экшен", @"Стратегии", @"Симуляторы", @"Настольные", nil], @"Игры",
-            [NSArray arrayWithObjects:@"Интернет", @"Общение", @"Видео", @"Музыка", @"Фото", @"Финансы", @"Браузеры", @"Офисные", nil], @"Приложения",
+            [NSArray arrayWithObjects:@"Новости", @"Интернет", @"Общение", @"Мультимедиа", @"Видео", @"Музыка", @"Фото", @"Финансы", @"Браузеры", @"Офисные", @"Текст", nil], @"Приложения",
             [NSArray arrayWithObjects:@"Обои", @"Утилиты", @"Твики", nil], @"Другое",
             nil];
 }
@@ -198,6 +198,10 @@
     if ([cat isEqualToString:@"Настольные"])   return @"🎲";
     if ([cat isEqualToString:@"Браузеры"])     return @"🧭";
     if ([cat isEqualToString:@"Офисные"])      return @"📄";
+	if ([cat isEqualToString:@"Новости"])      return @"📰";
+    if ([cat isEqualToString:@"Мультимедиа"])  return @"🎞";
+    if ([cat isEqualToString:@"Текст"])        return @"📝";
+
     return @"❓";
 }
 
@@ -224,6 +228,10 @@
     if ([cat isEqualToString:@"Настольные"])   return [UIColor colorWithRed:0.55 green:0.45 blue:0.20 alpha:1.0];
     if ([cat isEqualToString:@"Браузеры"])     return [UIColor colorWithRed:0.00 green:0.60 blue:0.70 alpha:1.0];
     if ([cat isEqualToString:@"Офисные"])      return [UIColor colorWithRed:0.30 green:0.30 blue:0.60 alpha:1.0];
+	if ([cat isEqualToString:@"Новости"])      return [UIColor colorWithRed:0.85 green:0.55 blue:0.10 alpha:1.0];
+    if ([cat isEqualToString:@"Мультимедиа"])  return [UIColor colorWithRed:0.65 green:0.20 blue:0.45 alpha:1.0];
+    if ([cat isEqualToString:@"Текст"])        return [UIColor colorWithRed:0.35 green:0.55 blue:0.75 alpha:1.0];
+
     return [UIColor grayColor];
 }
 
