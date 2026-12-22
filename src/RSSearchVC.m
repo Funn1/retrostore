@@ -170,28 +170,62 @@ static UIImage *RSDrawBackIcon(UIColor *color) {
 
 #pragma mark - Фильтр
 
+// Кириллические буквы-двойники выглядят как латинские, но это другие
+// символы: «Н» на русской раскладке не находит «h» в названиях.
+// Приводим запрос и названия к единой латинице — поиск работает
+// одинаково с любой раскладки
+static NSString *RSNormalizeQuery(NSString *q) {
+    static NSDictionary *map = nil;
+    if (!map) {
+        map = [[NSDictionary alloc] initWithObjectsAndKeys:
+               @"A", @"А", @"a", @"а",
+               @"B", @"В", @"b", @"в",
+               @"E", @"Е", @"e", @"е",
+               @"K", @"К", @"k", @"к",
+               @"M", @"М", @"m", @"м",
+               @"H", @"Н", @"h", @"н",
+               @"O", @"О", @"o", @"о",
+               @"P", @"Р", @"p", @"р",
+               @"C", @"С", @"c", @"с",
+               @"T", @"Т", @"t", @"т",
+               @"X", @"Х", @"x", @"х",
+               @"Y", @"У", @"y", @"у",
+               nil];
+    }
+    NSMutableString *out = [NSMutableString stringWithCapacity:q.length];
+    for (NSUInteger i = 0; i < q.length; i++) {
+        NSString *ch = [q substringWithRange:NSMakeRange(i, 1)];
+        NSString *latin = [map objectForKey:ch];
+        [out appendString:latin ? latin : ch];
+    }
+    return out;
+}
+
 - (void)refilter {
-    NSString *q = [_search.text lowercaseString];
+    NSString *q = RSNormalizeQuery([_search.text lowercaseString]);
 
     [_filtered removeAllObjects];
     if (q.length > 0) {
-        // Ищем только по названию: в описаниях много латинских слов
-        // (PDF, editor, universal...), из-за них одиночные буквы
-        // находили «чужие» приложения
+        // Ищем только по названию: в описаниях много латинских слов,
+        // из-за них одиночные буквы находили «чужие» приложения
         for (NSDictionary *app in _list) {
             NSString *name = [app objectForKey:@"name"];
-            if (name && [[name lowercaseString] rangeOfString:q].location != NSNotFound) {
+            if (!name) continue;
+            NSString *norm = RSNormalizeQuery(name);
+            if ([norm rangeOfString:q options:NSCaseInsensitiveSearch].location != NSNotFound) {
                 [_filtered addObject:app];
             }
         }
     }
+
+    NSLog(@"[RSSearch] запрос '%@' -> %lu результатов",
+          q, (unsigned long)_filtered.count);
 
     // «Ничего не найдено» — только если запрос непустой, а результатов нет.
     // Пустая строка: пользователь просто ещё не начал печатать
     _empty.hidden = !(_filtered.count == 0 && q.length > 0);
     [_table reloadData];
 }
-
 
 #pragma mark - Загрузка иконок без гонки
 
