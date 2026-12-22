@@ -15,7 +15,7 @@ static UIImage *RSIconHome(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(28, 28), NO, 0);
     UIBezierPath *p = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(3, 3, 22, 22)
                                                  cornerRadius:7.0];
-    color setStroke];
+    [color setStroke];
     p.lineWidth = 2.2;
     p.lineCapStyle = kCGLineCapRound;
     [p stroke];
@@ -45,7 +45,7 @@ static UIImage *RSIconHome(UIColor *color) {
 // Категории — сетка 2×2 из скруглённых квадратов
 static UIImage *RSIconGrid(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(28, 28), NO, 0);
-    color setStroke];
+    [color setStroke];
 
     CGRect cells[4] = {
         CGRectMake(4,    4,    8,    8),
@@ -69,7 +69,7 @@ static UIImage *RSIconGrid(UIColor *color) {
 // Установленные — стрелка вниз в круге (как Updates в App Store)
 static UIImage *RSIconUpdates(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(28, 28), NO, 0);
-    color setStroke];
+    [color setStroke];
 
     UIBezierPath *ring = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(3, 3, 22, 22)];
     ring.lineWidth = 2.2;
@@ -95,7 +95,7 @@ static UIImage *RSIconUpdates(UIColor *color) {
 // Поиск — лупа
 static UIImage *RSIconSearch(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(28, 28), NO, 0);
-    color setStroke];
+    [color setStroke];
 
     UIBezierPath *ring = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(5, 5, 13, 13)];
     ring.lineWidth = 2.4;
@@ -118,7 +118,7 @@ static UIImage *RSIconSearch(UIColor *color) {
 static UIImage *RSIconGear(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(28, 28), NO, 0);
     CGContextRef c = UIGraphicsGetCurrentContext();
-    color setStroke];
+    [color setStroke];
 
     CGPoint center = CGPointMake(14, 14);
 
