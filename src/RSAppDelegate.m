@@ -2,11 +2,20 @@
 #import "RSHomeVC.h"
 #import "RSCategoriesVC.h"
 #import "RSInstalledVC.h"
+#import "RSSearchVC.h"
 #import "RSThemeSettingsVC.h"
 #import "RSTheme.h"
+#import "RSIcons.h"
 #import "RSDataStore.h"
 
-@implementation RSAppDelegate
+// Пятый стек (Поиск) держим в ivar — в .h свойство не добавляем,
+// чтобы не трогать заголовочный файл
+@interface RSAppDelegate ()
+@end
+
+@implementation RSAppDelegate {
+    UINavigationController *_searchNav;
+}
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
@@ -14,7 +23,7 @@
     [RSTheme applyAppearance];
 
     // Маркер сборки: по нему в логе видно, какая версия стоит на телефоне
-    NSLog(@"RetroStore: delegate-start-marker-31");
+    NSLog(@"RetroStore: delegate-start-marker-32");
     NSLog(@"RetroStore build: git %s", RS_BUILD_ID);
 
     RSHomeVC *home = [[RSHomeVC alloc] init];
@@ -26,22 +35,28 @@
     RSInstalledVC *installed = [[RSInstalledVC alloc] init];
     installed.title = @"Установленные";
 
+    RSSearchVC *search = [[RSSearchVC alloc] init];
+    search.title = @"Поиск";
+
     RSThemeSettingsVC *settings = [[RSThemeSettingsVC alloc] init];
     settings.title = @"Настройки";
 
     self.homeNav = [[UINavigationController alloc] initWithRootViewController:home];
     self.catNav  = [[UINavigationController alloc] initWithRootViewController:cats];
     self.installedNav = [[UINavigationController alloc] initWithRootViewController:installed];
+    _searchNav = [[UINavigationController alloc] initWithRootViewController:search];
     self.setNav  = [[UINavigationController alloc] initWithRootViewController:settings];
     [home release];
     [cats release];
     [installed release];
+    [search release];
     [settings release];
 
     self.tabBar = [[UITabBarController alloc] init];
     self.tabBar.viewControllers = [NSArray arrayWithObjects:
                                    self.homeNav, self.catNav,
-                                   self.installedNav, self.setNav, nil];
+                                   self.installedNav, _searchNav,
+                                   self.setNav, nil];
 
     [self rebuildTabItems];
     [self styleBarsNow];
@@ -66,24 +81,33 @@
     UIViewController *home      = [[self.homeNav      viewControllers] objectAtIndex:0];
     UIViewController *cats      = [[self.catNav       viewControllers] objectAtIndex:0];
     UIViewController *installed = [[self.installedNav viewControllers] objectAtIndex:0];
+    UIViewController *search    = [[_searchNav        viewControllers] objectAtIndex:0];
     UIViewController *settings  = [[self.setNav       viewControllers] objectAtIndex:0];
 
-    UITabBarItem *t1 = [[UITabBarItem alloc] initWithTitle:@"Обзор" image:[RSTheme iconHome] tag:0];
+    // Чёрные силуэты: iOS 6 сам красит невыбранные в серый,
+    // а выбранную — в selectedImageTintColor из styleBarsNow
+    UIColor *ic = [UIColor blackColor];
+
+    UITabBarItem *t1 = [[UITabBarItem alloc] initWithTitle:@"Обзор" image:RSIconHome(ic) tag:0];
     home.tabBarItem = t1;
     [t1 release];
 
-    UITabBarItem *t2 = [[UITabBarItem alloc] initWithTitle:@"Категории" image:[RSTheme iconGrid] tag:1];
+    UITabBarItem *t2 = [[UITabBarItem alloc] initWithTitle:@"Категории" image:RSIconGrid(ic) tag:1];
     cats.tabBarItem = t2;
     [t2 release];
 
     UITabBarItem *t3 = [[UITabBarItem alloc] initWithTitle:@"Установленные"
-                                                     image:[RSTheme iconInstalled] tag:2];
+                                                     image:RSIconUpdates(ic) tag:2];
     installed.tabBarItem = t3;
     [t3 release];
 
-    UITabBarItem *t4 = [[UITabBarItem alloc] initWithTitle:@"Настройки" image:[RSTheme iconGear] tag:3];
-    settings.tabBarItem = t4;
+    UITabBarItem *t4 = [[UITabBarItem alloc] initWithTitle:@"Поиск" image:RSIconSearch(ic) tag:3];
+    search.tabBarItem = t4;
     [t4 release];
+
+    UITabBarItem *t5 = [[UITabBarItem alloc] initWithTitle:@"Настройки" image:RSIconGear(ic) tag:4];
+    settings.tabBarItem = t5;
+    [t5 release];
 }
 
 // Прямая перекраска живых панелей: на iOS 6 appearance-прокси
@@ -100,7 +124,7 @@
                                 forKey:UITextAttributeTextColor];
 
     NSArray *navs = [NSArray arrayWithObjects:
-                     self.homeNav, self.catNav, self.installedNav, self.setNav, nil];
+                     self.homeNav, self.catNav, self.installedNav, _searchNav, self.setNav, nil];
     for (UINavigationController *n in navs) {
         UINavigationBar *bar = n.navigationBar;
         if (modern) {
@@ -116,8 +140,6 @@
 
     // Кнопки навбара в Flat: белые кнопки с белым текстом не читаются.
     // В Flat текст кнопок — тёмный. В классике сбрасываем на системный.
-    // appearance покрывает кнопки, созданные ПОСЛЕ этой установки
-    // (будущие push-переходы), прямой проход ниже — уже существующие.
     NSDictionary *buttonAttrs = nil;
     if (modern) {
         buttonAttrs = [NSDictionary dictionaryWithObject:
@@ -168,6 +190,7 @@
     [_homeNav release];
     [_catNav release];
     [_installedNav release];
+    [_searchNav release];
     [_setNav release];
     [_tabBar release];
     [_window release];

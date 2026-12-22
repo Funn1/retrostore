@@ -213,15 +213,7 @@ static UIColor *RSNavIconColor(void) {
 
 // Кнопки шапки пересоздаются в стиле активной темы — вызывается и на старте,
 // и на смене темы
-- (void)updateBarButtons {
-    UIColor *col = RSNavIconColor();
 
-    UIBarButtonItem *dots = [[UIBarButtonItem alloc] initWithImage:RSDrawDotsIcon(col)
-                                                            style:UIBarButtonItemStylePlain
-                                                           target:self
-                                                           action:@selector(showAbout)];
-    self.navigationItem.rightBarButtonItem = dots;
-    [dots release];
 
     UIBarButtonItem *searchBtn = [[UIBarButtonItem alloc] initWithImage:RSDrawSearchIcon(col, [RSTheme isModern])
                                                                  style:UIBarButtonItemStylePlain

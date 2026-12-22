@@ -1,0 +1,262 @@
+#import "RSSearchVC.h"
+#import "RSAppDetailVC.h"
+#import "RSDataStore.h"
+#import "RSInstalled.h"
+#import "RSTheme.h"
+#import "RSImageCache.h"
+
+@implementation RSSearchVC {
+    UITableView *_table;
+    UISearchBar *_search;
+    NSArray *_list;                 // весь каталог
+    NSMutableArray *_filtered;      // результаты поиска
+    UILabel *_empty;
+    NSMutableDictionary *_pendingIcons;
+}
+
+- (id)init {
+    self = [super init];
+    if (self) {
+        self.title = @"Поиск";
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_list release];
+    [_filtered release];
+    [_table release];
+    [_search release];
+    [_empty release];
+    [_pendingIcons release];
+    [super dealloc];
+}
+
+- (void)loadView {
+    // ВАЖНО: не присваиваем alloc-объект напрямую в self.view —
+    // retain-сеттер оставит лишний retain навсегда (утечка).
+    UIView *root = [[UIView alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    self.view = root;
+    [root release];
+
+    self.view.backgroundColor = [RSTheme pageBackground];
+
+    _pendingIcons = [[NSMutableDictionary alloc] init];
+    _filtered = [[NSMutableArray alloc] init];
+
+    CGFloat w = [UIScreen mainScreen].bounds.size.width;
+    CGFloat h = [UIScreen mainScreen].bounds.size.height;
+
+    _table = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, w, h) style:UITableViewStylePlain];
+    _table.delegate = self;
+    _table.dataSource = self;
+    _table.separatorColor = [UIColor colorWithRed:0.88 green:0.89 blue:0.91 alpha:1.0];
+    _table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _table.backgroundView = nil; // иначе iOS 6 может нарисовать чёрное
+    _table.backgroundColor = [RSTheme pageBackground];
+
+    // Строка поиска — шапкой таблицы: прокручивается вместе со списком
+    _search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, w, 44)];
+    _search.placeholder = @"Поиск приложений";
+    _search.delegate = self;
+    _search.autocorrectionType = UITextAutocorrectionTypeNo;
+    _search.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    _table.tableHeaderView = _search;
+
+    [self.view addSubview:_table];
+
+    _empty = [[UILabel alloc] initWithFrame:CGRectMake(0, 120, w, 60)];
+    _empty.textAlignment = NSTextAlignmentCenter;
+    _empty.textColor = [RSTheme secondaryText];
+    _empty.font = [UIFont systemFontOfSize:15];
+    _empty.hidden = YES;
+    _empty.text = @"Ничего не найдено";
+    [self.view addSubview:_empty];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(catalogUpdated:)
+                                                 name:RSCatalogUpdatedNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(themeChanged:)
+                                                 name:RSThemeChangedNotification
+                                               object:nil];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [_list release];
+    _list = [[[RSDataStore sharedStore] allApps] retain];
+    [self refilter];
+}
+
+- (void)catalogUpdated:(NSNotification *)n {
+    if ([NSThread isMainThread]) {
+        [self reload];
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self reload];
+        });
+    }
+}
+
+- (void)reload {
+    [_list release];
+    _list = [[[RSDataStore sharedStore] allApps] retain];
+    [self refilter];
+}
+
+- (void)themeChanged:(NSNotification *)n {
+    self.view.backgroundColor = [RSTheme pageBackground];
+    _table.backgroundColor = [RSTheme pageBackground];
+    _empty.textColor = [RSTheme secondaryText];
+    [_table reloadData];
+}
+
+#pragma mark - Фильтр
+
+- (void)refilter {
+    NSString *q = [_search.text lowercaseString];
+
+    [_filtered removeAllObjects];
+    if (q.length > 0) {
+        for (NSDictionary *app in _list) {
+            NSString *name = [app objectForKey:@"name"];
+            NSString *cat = [app objectForKey:@"category"];
+            NSString *desc = [app objectForKey:@"desc"];
+            NSString *author = [app objectForKey:@"author"];
+            if ((name && [[name lowercaseString] rangeOfString:q].location != NSNotFound) ||
+                (cat && [[cat lowercaseString] rangeOfString:q].location != NSNotFound) ||
+                (desc && [[desc lowercaseString] rangeOfString:q].location != NSNotFound) ||
+                (author && [[author lowercaseString] rangeOfString:q].location != NSNotFound)) {
+                [_filtered addObject:app];
+            }
+        }
+    }
+
+    // «Ничего не найдено» — только если запрос непустой, а результатов нет.
+    // Пустая строка: пользователь просто ещё не начал печатать
+    _empty.hidden = !(_filtered.count == 0 && q.length > 0);
+    [_table reloadData];
+}
+
+#pragma mark - Загрузка иконок без гонки
+
+// Ключ — NSValue вокруг view, проверка URL при возврате:
+// при reuse ячейка не получит чужую иконку
+- (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
+    view.image = nil;
+    if (!urlString || urlString.length < 5) return;
+
+    NSValue *key = [NSValue valueWithNonretainedObject:view];
+    [_pendingIcons setObject:urlString forKey:key];
+
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        UIImage *img = RSImageForIcon(urlString);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSString *want = [_pendingIcons objectForKey:key];
+            if (!want || ![want isEqualToString:urlString]) return;
+            [_pendingIcons removeObjectForKey:key];
+            view.image = img;
+        });
+    });
+}
+
+#pragma mark - Поиск: делегаты
+
+- (void)searchBar:(UISearchBar *)sb textDidChange:(NSString *)searchText {
+    [self refilter];
+}
+
+- (void)searchBarSearchButtonClicked:(UISearchBar *)sb {
+    [sb resignFirstResponder];
+}
+
+#pragma mark - Таблица
+
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
+    return _filtered.count;
+}
+
+- (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
+    return 76.0;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    static NSString *id_ = @"SearchCell";
+    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:id_];
+    if (cell == nil) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:id_];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
+        // На iOS 6 cell.backgroundColor у plain-ячеек не работает —
+        // только явный backgroundView
+        UIView *bg = [[UIView alloc] initWithFrame:cell.bounds];
+        bg.backgroundColor = [UIColor whiteColor];
+        bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        cell.backgroundView = bg;
+        [bg release];
+        cell.backgroundColor = [UIColor clearColor];
+
+        UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(12, 12, 52, 52)];
+        icon.tag = 1;
+        icon.layer.cornerRadius = 11.0;
+        icon.clipsToBounds = YES;
+        icon.backgroundColor = [UIColor colorWithWhite:0.88 alpha:1.0];
+        [cell.contentView addSubview:icon];
+        [icon release];
+
+        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(76, 14, 160, 20)];
+        name.tag = 2;
+        name.font = [UIFont boldSystemFontOfSize:16];
+        name.backgroundColor = [UIColor clearColor];
+        [cell.contentView addSubview:name];
+        [name release];
+
+        UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(76, 36, 160, 16)];
+        meta.tag = 3;
+        meta.font = [UIFont systemFontOfSize:12];
+        meta.textColor = [UIColor grayColor];
+        meta.backgroundColor = [UIColor clearColor];
+        [cell.contentView addSubview:meta];
+        [meta release];
+
+        UILabel *ver = [[UILabel alloc] initWithFrame:CGRectMake(cell.bounds.size.width - 78, 14, 66, 16)];
+        ver.tag = 4;
+        ver.font = [UIFont systemFontOfSize:12];
+        ver.textColor = [UIColor colorWithRed:0.55 green:0.57 blue:0.60 alpha:1.0];
+        ver.textAlignment = NSTextAlignmentRight;
+        ver.backgroundColor = [UIColor clearColor];
+        ver.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+        [cell.contentView addSubview:ver];
+        [ver release];
+    }
+
+    NSDictionary *app = [_filtered objectAtIndex:ip.row];
+
+    UIImageView *icon = (UIImageView *)[cell.contentView viewWithTag:1];
+    UILabel *name = (UILabel *)[cell.contentView viewWithTag:2];
+    UILabel *meta = (UILabel *)[cell.contentView viewWithTag:3];
+    UILabel *ver = (UILabel *)[cell.contentView viewWithTag:4];
+
+    name.text = [app objectForKey:@"name"];
+    name.textColor = [RSTheme primaryText];
+    meta.text = [NSString stringWithFormat:@"%@ · %@",
+                 [app objectForKey:@"category"], [app objectForKey:@"size"]];
+    ver.text = [app objectForKey:@"version"];
+
+    [self loadImage:[app objectForKey:@"icon"] intoView:icon];
+
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    NSDictionary *app = [_filtered objectAtIndex:ip.row];
+    RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
+    [self.navigationController pushViewController:detail animated:YES];
+    [detail release];
+}
+
+@end
