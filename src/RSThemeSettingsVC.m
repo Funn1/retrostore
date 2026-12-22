@@ -33,13 +33,9 @@
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    // Пересобираем при возврате: заголовки могут смениться, если
-    // пользователь переключил язык в RSLanguageVC
-    [_titles release];
-    _titles = [[NSArray arrayWithObjects:
-                RSSTR(@"Темы", @"Themes"),
-                RSSTR(@"Язык", @"Language"), nil] retain];
-    self.title = RSSTR(@"Настройки", @"Settings");
+    // Без смены self.title и пересборки подписей: на iOS 6 замена текста
+    // на лету оставляет старую надпись под новой. Язык применяется
+    // перезапуском — при старте здесь и так уже нужный язык
     [self.tableView reloadData];
 }
 

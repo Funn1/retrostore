@@ -1,10 +1,11 @@
 #import "RSLanguageVC.h"
 #import "RSLang.h"
 #import "RSTheme.h"
+#import <stdlib.h>
 
 @implementation RSLanguageVC {
-    NSArray *_codes;    // @"ru", @"en"
-    NSArray *_titles;   // подписи строк
+    NSArray *_codes;
+    NSArray *_titles;
 }
 
 - (id)init {
@@ -18,7 +19,7 @@
 - (void)dealloc {
     [_codes release];
     [_titles release];
-    [super dealloc];
+ [super dealloc];
 }
 
 - (void)viewDidLoad {
@@ -37,12 +38,6 @@
                 RSSTR(@"Английский", @"English"), nil] retain];
 }
 
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    self.title = RSSTR(@"Язык", @"Language");
-    [self.tableView reloadData];
-}
-
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
     return _codes.count;
 }
@@ -57,7 +52,6 @@
 
     cell.textLabel.text = [_titles objectAtIndex:ip.row];
     cell.textLabel.textColor = [RSTheme primaryText];
-    cell.backgroundColor = [RSTheme cellBackground];
 
     NSString *cur = RSLangCurrent();
     NSString *code = [_codes objectAtIndex:ip.row];
@@ -80,14 +74,27 @@
 
     RSLangSet(code);
 
-    // Заголовок и подписи строк пересобираем под новый язык
-    self.title = RSSTR(@"Язык", @"Language");
-    [self refreshTitles];
-    [tv reloadData];
+    // Язык применяем только через перезапуск: на iOS 6 смена заголовков
+    // на лету оставляет старую надпись под новой — получается наложение
+    UIAlertView *a = [[UIAlertView alloc]
+                      initWithTitle:RSSTR(@"Язык изменён", @"Language changed")
+                      message:RSSTR(@"Перезапустите RetroStore, чтобы новый язык применился ко всем экранам.",
+                                    @"Restart RetroStore to apply the new language everywhere.")
+                      delegate:self
+                      cancelButtonTitle:RSSTR(@"Перезапустить", @"Restart")
+                      otherButtonTitles:RSSTR(@"Позже", @"Later"), nil];
+    a.tag = 5;
+    [a show];
+    [a release];
+}
 
-    // Кто слушает — обновится сразу; остальное возьмёт язык при пересоздании
-    [[NSNotificationCenter defaultCenter]
-     postNotificationName:RSLanguageChangedNotification object:nil];
+- (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
+    if (alertView.tag != 5) return;
+    if (buttonIndex == 0) {
+        // Чистый выход: iOS перезапустит приложение с новым языком при
+        // следующем открытии. Никаких частичных обновлений интерфейса
+        exit(0);
+    }
 }
 
 @end
