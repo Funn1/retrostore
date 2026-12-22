@@ -108,7 +108,7 @@ static UIColor *RSNavIconColor(void) {
     [_dots release];
 
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(sliderTapped:)];
-    // Делегат нужен, чтобы тап-жест не глотал нажатия кнопки «Скачать»
+    // Делегат нужен, чтобы тап-жест не глотал нажатия кнопки «Установить»
     // внутри слайда: по умолчанию жест отменяет касания любых вложенных view.
     tap.delegate = self;
     [_slider addGestureRecognizer:tap];
@@ -235,6 +235,75 @@ static UIColor *RSNavIconColor(void) {
     [self refresh];
 }
 
+#pragma mark - Свежие добавления для слайдера
+
+// Максимум слайдов: 8 страниц — на 4-секундной автопрокрутке это
+// полминуты до возврата к первому слайду
+#define RS_FRESH_LIMIT 8
+
+// Выбирает свежие добавленные приложения из каталога.
+// Если в записях есть поле с датой (added / date / timestamp) — сортируем
+// по нему, новые первыми. Если поля нет — берём последние N записей
+// каталога в обратном порядке: новые дописываются в конец JSON,
+// значит хвост массива и есть самое свежее.
+- (NSArray *)freshApps {
+    NSArray *all = [[RSDataStore sharedStore] allApps];
+    if (all.count == 0) return [NSArray array];
+
+    // Ищем, есть ли в каталоге поле даты
+    NSString *dateKey = nil;
+    for (NSDictionary *app in all) {
+        if (![app isKindOfClass:[NSDictionary class]]) continue;
+        id v = [app objectForKey:@"added"];
+        if (v) { dateKey = @"added"; break; }
+        v = [app objectForKey:@"date"];
+        if (v) { dateKey = @"date"; break; }
+        v = [app objectForKey:@"timestamp"];
+        if (v) { dateKey = @"timestamp"; break; }
+    }
+
+    NSArray *fresh = nil;
+
+    if (dateKey) {
+        // Сортировка по убыванию даты. Числовые значения (unix-time)
+        // сравниваем как числа, строки (ISO-даты вида 2024-05-01)
+        // — как строки: лексикографический порядок ISO совпадает
+        // с хронологическим
+        fresh = [all sortedArrayUsingComparator:^NSComparisonResult(id a, id b) {
+            id va = [a objectForKey:dateKey];
+            id vb = [b objectForKey:dateKey];
+            if (va == nil && vb == nil) return NSOrderedSame;
+            if (va == nil) return NSOrderedDescending; // без даты — в конец
+            if (vb == nil) return NSOrderedAscending;
+
+            BOOL numeric = [va isKindOfClass:[NSNumber class]] || [vb isKindOfClass:[NSNumber class]];
+            if (numeric) {
+                double da = [va doubleValue];
+                double db = [vb doubleValue];
+                if (da > db) return NSOrderedAscending;  // новое раньше
+                if (da < db) return NSOrderedDescending;
+                return NSOrderedSame;
+            }
+            return [vb compare:va]; // строка: большее (новее) раньше
+        }];
+    } else {
+        // Поля даты нет: хвост каталога, развёрнутый — новые первыми
+        NSMutableArray *rev = [NSMutableArray array];
+        NSInteger total = (NSInteger)all.count;
+        NSInteger take = (total < RS_FRESH_LIMIT) ? total : RS_FRESH_LIMIT;
+        for (NSInteger i = total - 1; i >= total - take; i--) {
+            id app = [all objectAtIndex:(NSUInteger)i];
+            if ([app isKindOfClass:[NSDictionary class]]) [rev addObject:app];
+        }
+        return rev;
+    }
+
+    if (fresh.count > RS_FRESH_LIMIT) {
+        fresh = [fresh objectsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, RS_FRESH_LIMIT)]];
+    }
+    return fresh;
+}
+
 - (void)refresh {
     RSDataStore *store = [RSDataStore sharedStore];
 
@@ -242,8 +311,9 @@ static UIColor *RSNavIconColor(void) {
     [_timer release];
     _timer = nil;
 
+    // Слайдер показывает свежие добавленные приложения, а не статичный набор
     [_featured release];
-    _featured = [[store featuredApps] retain];
+    _featured = [[self freshApps] retain];
 
     [_list release];
     _list = [[store allApps] retain];
@@ -305,10 +375,11 @@ static UIColor *RSNavIconColor(void) {
         [slide addSubview:sub];
         [sub release];
 
-        // Описание приложения (до 3 строк — ниже остаётся место кнопке)
+        // Описание приложения (до 3 строк). Кнопка переехала под иконку
+        // справа, поэтому описание может занимать всю ширину текста
         NSString *descText = [app objectForKey:@"desc"];
         if (descText && descText.length > 0) {
-            UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 84, w - 120, 56)];
+            UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 84, w - 32, 56)];
             desc.text = descText;
             desc.font = [UIFont systemFontOfSize:12];
             desc.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
@@ -319,14 +390,17 @@ static UIColor *RSNavIconColor(void) {
             [desc release];
         }
 
-        // Кнопка «Скачать»: тег 1000 + индекс слайда, по нему в
-        // sliderDownload: находим запись приложения.
-        // ВАЖНО: тип Custom, а не RoundedRect — на iOS 6 системная
-        // «стеклянная» кнопка рисует свой белый фон и прячет белый текст.
+        // Кнопка «Установить» — под иконкой приложения: иконка занимает
+        // y 40..112, кнопка сразу под ней. Ширина 92: заголовок из
+        // 10 букв влезает в шрифт 13 без усечения.
+        // Тег 1000 + индекс слайда, по нему в sliderDownload: находим
+        // запись приложения. ВАЖНО: тип Custom, а не RoundedRect —
+        // на iOS 6 системная «стеклянная» кнопка рисует свой белый фон
+        // и прячет белый текст.
         UIButton *dl = [UIButton buttonWithType:UIButtonTypeCustom];
-        dl.frame = CGRectMake(16, 144, 110, 30);
-        [dl setTitle:@"Скачать" forState:UIControlStateNormal];
-        dl.titleLabel.font = [UIFont boldSystemFontOfSize:15];
+        dl.frame = CGRectMake(w - 104, 118, 92, 30);
+        [dl setTitle:@"Установить" forState:UIControlStateNormal];
+        dl.titleLabel.font = [UIFont boldSystemFontOfSize:13];
         [dl setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         [dl setTitleShadowColor:[UIColor colorWithWhite:0.0 alpha:0.4]
                        forState:UIControlStateNormal];
@@ -357,7 +431,7 @@ static UIColor *RSNavIconColor(void) {
     }
 }
 
-// Тап-жест не должен начинаться на UIButton — иначе кнопка «Скачать»
+// Тап-жест не должен начинаться на UIButton — иначе кнопка «Установить»
 // никогда не получит своё нажатие
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldReceiveTouch:(UITouch *)touch {
     return ![touch.view isKindOfClass:[UIButton class]];
