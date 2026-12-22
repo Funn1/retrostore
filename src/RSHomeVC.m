@@ -18,28 +18,6 @@
 
 #pragma mark - Иконки шапки: лупа и три точки, два стиля
 
-static UIImage *RSDrawSearchIcon(UIColor *color, BOOL flat) {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
-    CGContextRef c = UIGraphicsGetCurrentContext();
-
-    CGContextSetStrokeColorWithColor(c, color.CGColor);
-    CGContextSetLineCap(c, kCGLineCapRound);
-    CGContextSetLineWidth(c, flat ? 2.0 : 2.6);
-
-    // Кольцо лупы
-    CGContextAddEllipseInRect(c, CGRectMake(4.5, 4.5, 11.0, 11.0));
-    CGContextStrokePath(c);
-
-    // Ручка
-    CGContextMoveToPoint(c, 14.2, 14.2);
-    CGContextAddLineToPoint(c, 20.5, 20.5);
-    CGContextStrokePath(c);
-
-    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return img;
-}
-
 static UIImage *RSDrawDotsIcon(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
     CGContextRef c = UIGraphicsGetCurrentContext();
@@ -213,15 +191,17 @@ static UIColor *RSNavIconColor(void) {
 
 // Кнопки шапки пересоздаются в стиле активной темы — вызывается и на старте,
 // и на смене темы
+- (void)updateBarButtons {
+    UIColor *col = RSNavIconColor();
 
-
-    UIBarButtonItem *searchBtn = [[UIBarButtonItem alloc] initWithImage:RSDrawSearchIcon(col, [RSTheme isModern])
-                                                                 style:UIBarButtonItemStylePlain
-                                                                target:self
-                                                                action:@selector(openSearch)];
-    self.navigationItem.leftBarButtonItem = searchBtn;
-    [searchBtn release];
+    UIBarButtonItem *dots = [[UIBarButtonItem alloc] initWithImage:RSDrawDotsIcon(col)
+                                                            style:UIBarButtonItemStylePlain
+                                                           target:self
+                                                           action:@selector(showAbout)];
+    self.navigationItem.rightBarButtonItem = dots;
+    [dots release];
 }
+
 
 // Окно «о программе и сборке» — открывается кнопкой «три точки»
 - (void)showAbout {
