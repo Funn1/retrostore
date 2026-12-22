@@ -80,6 +80,13 @@ static NSString * const RSThemeFlatRed  = @"flat_red";
     return [UIColor colorWithRed:0.45 green:0.47 blue:0.50 alpha:1.0];
 }
 
+// Фон ячеек таблиц. Пока все темы светлые — белый; когда появится
+// тёмная тема, метод станет возвращать цвет по теме, и все экраны
+// с таблицами подхватят его без правок
++ (UIColor *)cellBackground {
+    return [UIColor whiteColor];
+}
+
 + (UIImage *)solidImageWithColor:(UIColor *)color {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(1.0, 1.0), NO, 0);
     CGContextRef c = UIGraphicsGetCurrentContext();

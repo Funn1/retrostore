@@ -12,6 +12,7 @@
 + (UIColor *)pageBackground;
 + (UIColor *)primaryText;
 + (UIColor *)secondaryText;
++ (UIColor *)cellBackground;
 + (UIImage *)solidImageWithColor:(UIColor *)color;
 + (void)applyAppearance;
 
