@@ -10,6 +10,7 @@
 //
 
 #import "RSDataStore.h"
+#import "RSLang.h"
 
 // ---------------------------------------------------------- Константы URL ---
 
@@ -279,7 +280,13 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
     return [ASSETS_BASE stringByAppendingString:clean];
 }
 
-// Строит НОВЫЙ массив с НОВЫМИ мутабельными словарями.
+// Строит НОВЫЙ массив с НОВЫМИ мутабельными словарями. Здесь же делается
+// локализация каталога: если у записи есть name_en / desc_en, в копию
+// подставляется текст нужного языка. Все пути загрузки (сеть, кэш,
+// dev-файл, бандл) проходят через этот метод, поэтому экраны править
+// не нужно — они как читали name/desc, так и читают, но получают
+// уже выбранный язык. Смена языка у приложения идёт перезапуском,
+// значит язык на момент загрузки каталога фиксирован — инъекция корректна.
 - (NSMutableArray *)normalizeApps:(NSArray *)apps {
     NSMutableArray *result = [NSMutableArray array];
     if (![apps isKindOfClass:[NSArray class]]) return result;
@@ -288,6 +295,24 @@ NSString *const RSCatalogUpdatedNotification = @"RSCatalogUpdatedNotification";
         if (![obj isKindOfClass:[NSDictionary class]]) continue;
 
         NSMutableDictionary *app = [NSMutableDictionary dictionaryWithDictionary:(NSDictionary *)obj];
+
+        // Локализация имени и описания. Категорию НЕ трогаем: фильтры,
+        // группы и счётчики работают по русским ключам из JSON, а на экране
+        // её переводит RSDisplayCategory. Если *_en нет или пустой —
+        // остаётся русский текст, ничего не ломается.
+        NSString *nameRu = app[@"name"];
+        NSString *nameEn = app[@"name_en"];
+        if ([nameRu isKindOfClass:[NSString class]]
+            && [nameEn isKindOfClass:[NSString class]] && nameEn.length > 0) {
+            app[@"name"] = RSSTR(nameRu, nameEn);
+        }
+
+        NSString *descRu = app[@"desc"];
+        NSString *descEn = app[@"desc_en"];
+        if ([descRu isKindOfClass:[NSString class]]
+            && [descEn isKindOfClass:[NSString class]] && descEn.length > 0) {
+            app[@"desc"] = RSSTR(descRu, descEn);
+        }
 
         NSString *icon = app[@"icon"];
         if (![icon isKindOfClass:[NSString class]] || icon.length == 0) {
