@@ -173,4 +173,45 @@ static NSString * const RSThemeFlatRed  = @"flat_red";
     return img;
 }
 
+// Иконка вкладки «Установленные»: галочка в скруглённой рамке.
+// Рисуется в стиле соседних иконок: белая линия на прозрачном фоне,
+// 30x30 — цвет при выборе вкладки красит selectedImageTintColor.
++ (UIImage *)iconInstalled {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(30, 30), NO, 0);
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    CGContextSetStrokeColorWithColor(c, [UIColor whiteColor].CGColor);
+    CGContextSetLineJoin(c, kCGLineJoinRound);
+    CGContextSetLineCap(c, kCGLineCapRound);
+
+    // Рамка
+    CGContextSetLineWidth(c, 2.2);
+    CGContextMoveToPoint(c, 5, 10);
+    CGContextAddLineToPoint(c, 5, 6);
+    CGContextAddLineToPoint(c, 9, 6);
+    CGContextStrokePath(c);
+    CGContextMoveToPoint(c, 21, 6);
+    CGContextAddLineToPoint(c, 25, 6);
+    CGContextAddLineToPoint(c, 25, 10);
+    CGContextStrokePath(c);
+    CGContextMoveToPoint(c, 25, 20);
+    CGContextAddLineToPoint(c, 25, 24);
+    CGContextAddLineToPoint(c, 21, 24);
+    CGContextStrokePath(c);
+    CGContextMoveToPoint(c, 9, 24);
+    CGContextAddLineToPoint(c, 5, 24);
+    CGContextAddLineToPoint(c, 5, 20);
+    CGContextStrokePath(c);
+
+    // Галочка
+    CGContextSetLineWidth(c, 3.0);
+    CGContextMoveToPoint(c, 9.5, 15.5);
+    CGContextAddLineToPoint(c, 13.5, 19.5);
+    CGContextAddLineToPoint(c, 21.0, 10.5);
+    CGContextStrokePath(c);
+
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return img;
+}
+
 @end
