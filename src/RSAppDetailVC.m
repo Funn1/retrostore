@@ -6,6 +6,7 @@
 #import "RSInstalled.h"
 #import "RSTheme.h"
 #import "RSImageCache.h"
+#import "RSLang.h"
 
 @interface RSAppDetailVC () <UIAlertViewDelegate>
 @end
