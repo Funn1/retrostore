@@ -5,6 +5,11 @@
 #import "RSTheme.h"
 #import "RSImageCache.h"
 
+// Заявляем протоколы: без этого компилятор с -Werror не даёт
+// присвоить self в _table.delegate / _table.dataSource / _search.delegate
+@interface RSSearchVC () <UITableViewDelegate, UITableViewDataSource, UISearchBarDelegate>
+@end
+
 @implementation RSSearchVC {
     UITableView *_table;
     UISearchBar *_search;
