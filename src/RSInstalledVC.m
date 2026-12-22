@@ -77,10 +77,12 @@
 }
 
 - (void)refresh {
+    // Пересканируем /Applications: после установки/удаления индекс устарел
+    RSInstalledReloadCache();
+
     // Берём весь каталог и оставляем только те записи, чей бандл реально
-    // стоит на устройстве. Критерий тот же, что у плашки «УСТАНОВЛЕНО»
-    // в списках категорий — RSBundleReallyInstalled, поэтому список
-    // и плашки никогда не разойдутся.
+    // стоит на устройстве. Критерий тот же, что у кнопки на карточке —
+    // RSBundleReallyInstalled, поэтому список и кнопки не разойдутся.
     NSArray *all = [[RSDataStore sharedStore] allApps];
     NSMutableArray *installed = [NSMutableArray array];
     for (id obj in all) {
@@ -199,7 +201,7 @@
         [cell.contentView addSubview:inst];
         [inst release];
 
-        // Версия справа — установленная версия, если known
+        // Версия справа — установленная версия, если известна
         UILabel *ver = [[UILabel alloc] initWithFrame:CGRectMake(cell.bounds.size.width - 78, 14, 66, 16)];
         ver.tag = 5;
         ver.font = [UIFont systemFontOfSize:12];
@@ -235,7 +237,7 @@
     inst.text = @"УСТАНОВЛЕНО";
 
     // Показываем реально установленную версию, а не из каталога —
-    // так пользователь сразу видит, устарела ли его копия
+    // так сразу видно, устарела ли копия
     NSString *instVer = RSInstalledVersionForApp(app);
     ver.text = instVer ? instVer : [app objectForKey:@"version"];
     if (!ver.text || ver.text.length == 0) ver.text = @"";

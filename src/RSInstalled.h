@@ -11,46 +11,79 @@ __attribute__((unused)) static void RSLogLine(NSString *line) {
     if (f) { fprintf(f, "%s", [out UTF8String]); fclose(f); }
 }
 
-#pragma mark - Проверка установки через Info.plist
+#pragma mark - Индекс установленных бандлов
 
-// Читает Info.plist бандла и убеждается, что это ТО САМОЕ приложение:
-// совпадает идентификатор (для проверки по bundleId) или имя (для резерва).
-// Раньше проверка была только «существует ли папка /Applications/<имя>.app» —
-// из-за этого в «Установленные» попадали чужие бандлы: папка с похожим
-// именем существовала, а приложения из каталога там не было.
-static NSDictionary *RSInstalledBundleInfo(NSDictionary *app) {
+// Кэш сканирования /Applications: ключ (bundleId или имя, в нижнем регистре)
+// -> Info.plist реального бандла. Индекс строится один раз и обновляется
+// по вызову RSInstalledReloadCache — при каждом обновлении списка.
+// Проверка по фактическим данным телефона переживает любой перезапуск.
+static NSMutableDictionary *_rsInstalledIndex = nil;
+
+static void RSInstalledReloadCache(void) {
+    [_rsInstalledIndex release];
+    _rsInstalledIndex = [[NSMutableDictionary alloc] init];
+
     NSFileManager *fm = [NSFileManager defaultManager];
+    NSArray *entries = [fm contentsOfDirectoryAtPath:@"/Applications" error:nil];
+
+    for (NSString *entry in entries) {
+        if (![entry.pathExtension isEqualToString:@"app"]) continue;
+
+        NSString *dir = [@"/Applications" stringByAppendingPathComponent:entry];
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:
+                              [dir stringByAppendingPathComponent:@"Info.plist"]];
+        if (!info) continue;
+
+        // Реальный идентификатор — главный ключ
+        NSString *bid = [info objectForKey:@"CFBundleIdentifier"];
+        if (bid && bid.length > 0) {
+            [_rsInstalledIndex setObject:info forKey:[bid lowercaseString]];
+        }
+
+        // Вторые ключи: отображаемое имя, имя бандла, исполняемый файл,
+        // имя папки без .app — на случай расхождений с каталогом
+        NSString *dirBase = [entry stringByDeletingPathExtension];
+        for (NSString *alias in [NSArray arrayWithObjects:
+                                 [info objectForKey:@"CFBundleDisplayName"],
+                                 [info objectForKey:@"CFBundleName"],
+                                 [info objectForKey:@"CFBundleExecutable"],
+                                 dirBase, nil]) {
+            if (alias && alias.length > 0) {
+                NSString *key = [alias lowercaseString];
+                if (![_rsInstalledIndex objectForKey:key]) {
+                    [_rsInstalledIndex setObject:info forKey:key];
+                }
+            }
+        }
+    }
+}
+
+// Возвращает Info.plist бандла, соответствующего записи каталога, либо nil
+static NSDictionary *RSInstalledBundleInfo(NSDictionary *app) {
+    if (!_rsInstalledIndex) RSInstalledReloadCache();
 
     NSString *bid = [app objectForKey:@"bundleId"];
     if (!bid || bid.length == 0) bid = [app objectForKey:@"bundle"];
     NSString *name = [app objectForKey:@"name"];
 
-    // 1) Точное совпадение по bundleId
+    // 1) Точное совпадение по идентификатору
     if (bid && bid.length > 0) {
-        NSString *dir = [@"/Applications" stringByAppendingPathComponent:
-                         [bid stringByAppendingPathExtension:@"app"]];
-        if ([fm fileExistsAtPath:dir]) {
-            NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:
-                                  [dir stringByAppendingPathComponent:@"Info.plist"]];
-            NSString *real = [info objectForKey:@"CFBundleIdentifier"];
-            if (real && [real isEqualToString:bid]) return info;
-        }
+        NSDictionary *info = [_rsInstalledIndex objectForKey:[bid lowercaseString]];
+        if (info) return info;
     }
-
-    // 2) Резерв по имени — только с проверкой содержимого plist
+    // 2) Точное совпадение по имени (регистр не важен)
     if (name && name.length > 0) {
-        NSString *dir = [@"/Applications" stringByAppendingPathComponent:
-                         [name stringByAppendingPathExtension:@"app"]];
-        if ([fm fileExistsAtPath:dir]) {
-            NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:
-                                  [dir stringByAppendingPathComponent:@"Info.plist"]];
-            if (info) {
-                NSString *real = [info objectForKey:@"CFBundleIdentifier"];
-                NSString *disp = [info objectForKey:@"CFBundleDisplayName"];
-                NSString *bn   = [info objectForKey:@"CFBundleName"];
-                if ((real && [real isEqualToString:name]) ||
-                    (disp && [disp isEqualToString:name]) ||
-                    (bn   && [bn   isEqualToString:name])) return info;
+        NSDictionary *info = [_rsInstalledIndex objectForKey:[name lowercaseString]];
+        if (info) return info;
+    }
+    // 3) Реальный bundleId содержит имя приложения — покрывает расхождения
+    //    вида каталог "com.retro.balatro" / бандл "com.someone.balatro"
+    if (name && name.length >= 5) {
+        NSString *needle = [name lowercaseString];
+        for (NSString *key in _rsInstalledIndex) {
+            if (key.length >= needle.length &&
+                [key rangeOfString:needle].location != NSNotFound) {
+                return [_rsInstalledIndex objectForKey:key];
             }
         }
     }
