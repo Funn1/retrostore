@@ -10,6 +10,25 @@
 @interface RSSearchVC () <UITableViewDelegate, UITableViewDataSource, UISearchBarDelegate>
 @end
 
+// Стрелка назад в том же контурном стиле, что и иконки вкладок (RSIcons.h)
+static UIImage *RSDrawBackIcon(UIColor *color) {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0);
+
+    UIBezierPath *p = [UIBezierPath bezierPath];
+    [p moveToPoint:CGPointMake(15, 5)];
+    [p addLineToPoint:CGPointMake(8, 12)];
+    [p addLineToPoint:CGPointMake(15, 19)];
+    p.lineWidth = 2.6;
+    p.lineCapStyle = kCGLineCapRound;
+    p.lineJoinStyle = kCGLineJoinRound;
+    [color setStroke];
+    [p stroke];
+
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return img;
+}
+
 @implementation RSSearchVC {
     UITableView *_table;
     UISearchBar *_search;
@@ -79,6 +98,8 @@
     _empty.text = @"Ничего не найдено";
     [self.view addSubview:_empty];
 
+    [self updateBackButton];
+
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(catalogUpdated:)
                                                  name:RSCatalogUpdatedNotification
@@ -87,6 +108,33 @@
                                              selector:@selector(themeChanged:)
                                                  name:RSThemeChangedNotification
                                                object:nil];
+}
+
+// Кнопка-стрелка слева в навбаре. Цвет — как у остальных иконок шапки:
+// в классике белая на синей полосе, во Flat — тёмная на светлой
+- (void)updateBackButton {
+    UIColor *col = [RSTheme isModern]
+        ? [UIColor colorWithWhite:0.10 alpha:1.0]
+        : [UIColor whiteColor];
+
+    UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithImage:RSDrawBackIcon(col)
+                                                             style:UIBarButtonItemStylePlain
+                                                            target:self
+                                                            action:@selector(goBack)];
+    self.navigationItem.leftBarButtonItem = back;
+    [back release];
+}
+
+// «Назад»: прячем клавиатуру, чистим запрос и результат,
+// возвращаемся на первую вкладку (Обзор)
+- (void)goBack {
+    [_search resignFirstResponder];
+    _search.text = @"";
+    [self refilter];
+
+    if (self.tabBarController) {
+        self.tabBarController.selectedIndex = 0;
+    }
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -116,6 +164,7 @@
     self.view.backgroundColor = [RSTheme pageBackground];
     _table.backgroundColor = [RSTheme pageBackground];
     _empty.textColor = [RSTheme secondaryText];
+    [self updateBackButton];
     [_table reloadData];
 }
 
