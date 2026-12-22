@@ -1,12 +1,13 @@
 #import "RSThemePickerVC.h"
 #import "RSTheme.h"
+#import "RSLang.h"
 
 @implementation RSThemePickerVC
 
 - (id)init {
-    self = [super initWithStyle:UITableViewStylePlain];
+    self = [super initWithStyle:UITableViewStyleGrouped];
     if (self) {
-        self.title = @"Выбор темы";
+        self.title = RSSTR(@"Темы", @"Themes");
     }
     return self;
 }
@@ -15,34 +16,37 @@
     [super viewDidLoad];
     self.tableView.backgroundView = nil;
     self.tableView.backgroundColor = [RSTheme pageBackground];
-    self.tableView.separatorColor = [RSTheme secondaryText];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(themeChanged:)
+                                                 name:RSThemeChangedNotification
+                                               object:nil];
+}
+
+- (void)themeChanged:(NSNotification *)n {
+    self.tableView.backgroundColor = [RSTheme pageBackground];
+    [self.tableView reloadData];
 }
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
     return 4;
 }
 
-- (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
-    return 52.0;
-}
-
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     static NSString *id_ = @"ThemeCell";
     UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:id_];
     if (cell == nil) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:id_];
-        cell.accessoryType = UITableViewCellAccessoryNone;
-
-        UIView *swatch = [[UIView alloc] initWithFrame:CGRectMake(14, 12, 28, 28)];
-        swatch.tag = 21;
-        swatch.layer.cornerRadius = 6.0;
-        swatch.clipsToBounds = YES;
-        [cell.contentView addSubview:swatch];
-        [swatch release];
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:id_];
+        cell.textLabel.font = [UIFont systemFontOfSize:17];
     }
 
-    cell.textLabel.frame = CGRectMake(56, 10, 220, 22);
-    cell.detailTextLabel.frame = CGRectMake(56, 30, 220, 16);
+    switch (ip.row) {
+        case 0: cell.textLabel.text = RSSTR(@"Классика (iOS 6)", @"Classic (iOS 6)"); break;
+        case 1: cell.textLabel.text = RSSTR(@"Flat голубой", @"Flat blue");          break;
+        case 2: cell.textLabel.text = RSSTR(@"Flat мятный", @"Flat mint");           break;
+        default:cell.textLabel.text = RSSTR(@"Flat красный", @"Flat red");           break;
+    }
+    cell.textLabel.textColor = [RSTheme primaryText];
 
     NSString *theme = [RSTheme themeName];
     BOOL selected =
@@ -50,32 +54,15 @@
         (ip.row == 1 && [theme isEqualToString:@"flat_blue"]) ||
         (ip.row == 2 && [theme isEqualToString:@"flat_mint"]) ||
         (ip.row == 3 && [theme isEqualToString:@"flat_red"]);
-
-    if (ip.row == 0) {
-        cell.textLabel.text = @"Классика iOS 6";
-        cell.detailTextLabel.text = @"Градиенты и сталь iOS 6";
-        ((UIView *)[cell viewWithTag:21]).backgroundColor =
-            [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
-    } else if (ip.row == 1) {
-        cell.textLabel.text = @"Плоский голубой";
-        cell.detailTextLabel.text = @"Плоский, акцент синий";
-        ((UIView *)[cell viewWithTag:21]).backgroundColor = [RSTheme accentColor];
-    } else if (ip.row == 2) {
-        cell.textLabel.text = @"Плоский мятный";
-        cell.detailTextLabel.text = @"Плоский, акцент мятный";
-        ((UIView *)[cell viewWithTag:21]).backgroundColor =
-            [UIColor colorWithRed:0.10 green:0.66 blue:0.55 alpha:1.0];
-    } else {
-        cell.textLabel.text = @"Плоский красный";
-        cell.detailTextLabel.text = @"Плоский, акцент красный";
-        ((UIView *)[cell viewWithTag:21]).backgroundColor =
-            [UIColor colorWithRed:0.86 green:0.22 blue:0.19 alpha:1.0];
-    }
-
-    cell.textLabel.textColor = [RSTheme primaryText];
-    cell.detailTextLabel.textColor = [RSTheme secondaryText];
     cell.accessoryType = selected ? UITableViewCellAccessoryCheckmark
                                   : UITableViewCellAccessoryNone;
+
+    // tintColor у UITableViewCell появился только в iOS 7 — проверяем селектор
+    if ([cell respondsToSelector:@selector(setTintColor:)]) {
+        cell.tintColor = [RSTheme isModern] ? [RSTheme accentColor]
+                                            : [UIColor colorWithRed:0.16 green:0.35 blue:0.72 alpha:1.0];
+    }
+    cell.backgroundColor = [RSTheme cellBackground];
     return cell;
 }
 
@@ -96,11 +83,11 @@
     [[NSNotificationCenter defaultCenter] postNotificationName:RSThemeChangedNotification
                                                         object:nil];
     [tv reloadData];
+}
 
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.7 * NSEC_PER_SEC),
-                   dispatch_get_main_queue(), ^{
-        [self.navigationController popViewControllerAnimated:YES];
-    });
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [super dealloc];
 }
 
 @end
