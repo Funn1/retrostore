@@ -7,6 +7,7 @@
 #import "RSDataStore.h"
 #import "RSAppDetailVC.h"
 #import "RSTheme.h"
+#import "RSLang.h"
 #import "RSInstalled.h"
 #import "RSImageCache.h"
 
@@ -103,7 +104,7 @@ static UIColor *RSNavIconColor(void) {
     _searchHeader.backgroundColor = [RSTheme pageBackground];
 
     _search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, w, 44)];
-    _search.placeholder = @"Поиск приложений";
+    _search.placeholder = RSSTR(@"Поиск приложений", @"Search apps");
     _search.delegate = self;
     _search.autocorrectionType = UITextAutocorrectionTypeNo;
     _search.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -207,12 +208,16 @@ static UIColor *RSNavIconColor(void) {
 - (void)showAbout {
     NSString *ver = [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleVersion"];
     NSString *msg = [NSString stringWithFormat:
-                     @"RetroStore — магазин приложений для iOS 6.\nАвтор: Funn\nВерсия сборки: %@",
+                     @"%@ %@\n%@: Funn\n%@: %@",
+                     RSSTR(@"RetroStore — магазин приложений для iOS 6.",
+                           @"RetroStore — app store for iOS 6."),
+                     RSSTR(@"Автор", @"Author"),
+                     RSSTR(@"Версия сборки", @"Build version"),
                      ver ? ver : @"1.0"];
-    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"О программе"
+    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:RSSTR(@"О программе", @"About")
                                                     message:msg
                                                delegate:nil
-                                      cancelButtonTitle:@"Закрыть"
+                                      cancelButtonTitle:RSSTR(@"Закрыть", @"Close")
                                       otherButtonTitles:nil];
     [alert show];
     [alert release];
@@ -314,7 +319,7 @@ static UIColor *RSNavIconColor(void) {
     // При открытом поиске надпись «Загрузка каталога…» не показываем —
     // её состояние управляется только из refilter
     if (!_searching) {
-        _empty.text = @"Загрузка каталога…";
+        _empty.text = RSSTR(@"Загрузка каталога…", @"Loading catalog…");
         _empty.hidden = _list.count > 0;
     }
 
@@ -397,7 +402,7 @@ static UIColor *RSNavIconColor(void) {
         // и прячет белый текст.
         UIButton *dl = [UIButton buttonWithType:UIButtonTypeCustom];
         dl.frame = CGRectMake(w - 104, 126, 92, 30);
-        [dl setTitle:@"Установить" forState:UIControlStateNormal];
+        [dl setTitle:RSSTR(@"Установить", @"Install") forState:UIControlStateNormal];
         dl.titleLabel.font = [UIFont boldSystemFontOfSize:13];
         [dl setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         [dl setTitleShadowColor:[UIColor colorWithWhite:0.0 alpha:0.4]
@@ -538,7 +543,7 @@ static UIColor *RSNavIconColor(void) {
     _searching = NO;
     _search.text = @"";
     _table.tableHeaderView = _header;
-    _empty.text = @"Загрузка каталога…";
+    _empty.text = RSSTR(@"Загрузка каталога…", @"Loading catalog…");
     _empty.hidden = _list.count > 0;
     [_table reloadData];
     [self startAutoTimer];
@@ -565,7 +570,7 @@ static UIColor *RSNavIconColor(void) {
         if (_filtered.count == 0) {
             // Пустая строка поиска — это не «ничего не найдено»,
             // пользователь просто ещё не начал печатать
-            _empty.text = (q.length > 0) ? @"Ничего не найдено" : @"";
+            _empty.text = (q.length > 0) ? RSSTR(@"Ничего не найдено", @"Nothing found") : @"";
             _empty.hidden = (q.length == 0);
         } else {
             _empty.hidden = YES;

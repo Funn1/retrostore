@@ -3,6 +3,7 @@
 #import "RSDataStore.h"
 #import "RSInstalled.h"
 #import "RSTheme.h"
+#import "RSLang.h"
 #import "RSImageCache.h"
 
 @implementation RSInstalledVC {
@@ -15,7 +16,7 @@
 - (id)init {
     self = [super init];
     if (self) {
-        self.title = @"Установленные";
+        self.title = RSSTR(@"Установленные", @"Installed");
     }
     return self;
 }
@@ -103,7 +104,7 @@
           (unsigned long)all.count, (unsigned long)_apps.count);
 
     _empty.hidden = _apps.count > 0;
-    _empty.text = @"Пока ничего не установлено";
+    _empty.text = RSSTR(@"Пока ничего не установлено", @"Nothing installed yet");
     [_table reloadData];
 }
 
@@ -248,7 +249,7 @@
     }
 
     inst.hidden = NO;
-    inst.text = @"УСТАНОВЛЕНО";
+    inst.text = RSSTR(@"УСТАНОВЛЕНО", @"INSTALLED");
 
     // Показываем реально установленную версию, а не из каталога
     NSString *instVer = RSInstalledVersionForApp(app);

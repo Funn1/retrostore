@@ -3,6 +3,7 @@
 #import "RSAppListVC.h"
 #import "RSInstalled.h"
 #import "RSTheme.h"
+#import "RSLang.h"
 #import "RSImageCache.h"
 
 @implementation RSCategoriesVC {
@@ -13,12 +14,42 @@
 
 #pragma mark - Словарь групп
 
+// Имена групп и подкатегорий — внутренние ключи: они совпадают с
+// полем category в apps.json. Переводим только то, что видим на экране
+// (см. displayNameForCategory:), не трогая ключи — иначе сломается
+// appsForCategory:
 + (NSDictionary *)groupMap {
     return [NSDictionary dictionaryWithObjectsAndKeys:
             [NSArray arrayWithObjects:@"Аркады", @"Гонки", @"Головоломки", @"РПГ", @"Экшен", @"Стратегии", @"Симуляторы", nil], @"Игры",
             [NSArray arrayWithObjects:@"Интернет", @"Общение", @"Видео", @"Музыка", @"Фото", @"Финансы", nil], @"Приложения",
             [NSArray arrayWithObjects:@"Обои", @"Утилиты", @"Твики", nil], @"Другое",
             nil];
+}
+
+// Экранное имя категории: для известных категорий — локализованная строка,
+// для «случайных» из раздела «Другое» — как есть (их переводить нечем,
+// они приходят из каталога)
+- (NSString *)displayNameForCategory:(NSString *)cat {
+    if ([cat isEqualToString:@"Игры"])         return RSSTR(@"Игры", @"Games");
+    if ([cat isEqualToString:@"Приложения"])   return RSSTR(@"Приложения", @"Apps");
+    if ([cat isEqualToString:@"Другое"])       return RSSTR(@"Другое", @"Other");
+    if ([cat isEqualToString:@"Аркады"])       return RSSTR(@"Аркады", @"Arcade");
+    if ([cat isEqualToString:@"Гонки"])        return RSSTR(@"Гонки", @"Racing");
+    if ([cat isEqualToString:@"Головоломки"])  return RSSTR(@"Головоломки", @"Puzzles");
+    if ([cat isEqualToString:@"РПГ"])          return RSSTR(@"РПГ", @"RPG");
+    if ([cat isEqualToString:@"Экшен"])        return RSSTR(@"Экшен", @"Action");
+    if ([cat isEqualToString:@"Стратегии"])    return RSSTR(@"Стратегии", @"Strategy");
+    if ([cat isEqualToString:@"Симуляторы"])   return RSSTR(@"Симуляторы", @"Simulators");
+    if ([cat isEqualToString:@"Интернет"])     return RSSTR(@"Интернет", @"Internet");
+    if ([cat isEqualToString:@"Общение"])      return RSSTR(@"Общение", @"Social");
+    if ([cat isEqualToString:@"Видео"])        return RSSTR(@"Видео", @"Video");
+    if ([cat isEqualToString:@"Музыка"])       return RSSTR(@"Музыка", @"Music");
+    if ([cat isEqualToString:@"Фото"])         return RSSTR(@"Фото", @"Photo");
+    if ([cat isEqualToString:@"Финансы"])      return RSSTR(@"Финансы", @"Finance");
+    if ([cat isEqualToString:@"Обои"])         return RSSTR(@"Обои", @"Wallpapers");
+    if ([cat isEqualToString:@"Утилиты"])      return RSSTR(@"Утилиты", @"Utilities");
+    if ([cat isEqualToString:@"Твики"])        return RSSTR(@"Твики", @"Tweaks");
+    return cat;
 }
 
 - (BOOL)isKnownCategory:(NSString *)c {
@@ -52,7 +83,7 @@
 - (id)init {
     self = [super init];
     if (self) {
-        self.title = @"Категории";
+        self.title = RSSTR(@"Категории", @"Categories");
     }
     return self;
 }
@@ -61,7 +92,8 @@
     self = [super init];
     if (self) {
         _group = [group retain];
-        self.title = group;
+        // Заголовок — экранный перевод группы, _group хранит внутренний ключ
+        self.title = [self displayNameForCategory:group];
     }
     return self;
 }
@@ -276,7 +308,7 @@
         letter.hidden = NO;
     }
     if (title) {
-        title.text = cat;
+        title.text = [self displayNameForCategory:cat];
         title.textColor = [RSTheme primaryText];
     }
 

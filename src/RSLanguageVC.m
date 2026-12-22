@@ -81,7 +81,7 @@
                       message:RSSTR(@"Язык применится при следующем запуске. Нажмите «Закрыть», чтобы выйти.",
                                     @"Restart RetroStore to apply the new language everywhere.")
                       delegate:self
-                      cancelButtonTitle:RSSTR(@"Перезапустить", @"Restart")
+                      cancelButtonTitle:RSSTR(@"Закрыть", @"Close")
                       otherButtonTitles:RSSTR(@"Позже", @"Later"), nil];
     a.tag = 5;
     [a show];

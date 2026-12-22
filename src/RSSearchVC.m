@@ -3,6 +3,7 @@
 #import "RSDataStore.h"
 #import "RSInstalled.h"
 #import "RSTheme.h"
+#import "RSLang.h"
 #import "RSImageCache.h"
 
 // Заявляем протоколы: без этого компилятор с -Werror не даёт
@@ -41,7 +42,7 @@ static UIImage *RSDrawBackIcon(UIColor *color) {
 - (id)init {
     self = [super init];
     if (self) {
-        self.title = @"Поиск";
+        self.title = RSSTR(@"Поиск", @"Search");
     }
     return self;
 }
@@ -85,7 +86,7 @@ static UIImage *RSDrawBackIcon(UIColor *color) {
 
     // Строка поиска — шапкой таблицы: прокручивается вместе со списком
     _search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, b.size.width, 44)];
-    _search.placeholder = @"Поиск приложений";
+    _search.placeholder = RSSTR(@"Поиск приложений", @"Search apps");
     _search.delegate = self;
     _search.autocorrectionType = UITextAutocorrectionTypeNo;
     _search.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -98,7 +99,7 @@ static UIImage *RSDrawBackIcon(UIColor *color) {
     _empty.textColor = [RSTheme secondaryText];
     _empty.font = [UIFont systemFontOfSize:15];
     _empty.hidden = YES;
-    _empty.text = @"Ничего не найдено";
+    _empty.text = RSSTR(@"Ничего не найдено", @"Nothing found");
     [self.view addSubview:_empty];
 
     [self updateBackButton];
