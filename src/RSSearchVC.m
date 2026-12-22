@@ -175,15 +175,12 @@ static UIImage *RSDrawBackIcon(UIColor *color) {
 
     [_filtered removeAllObjects];
     if (q.length > 0) {
+        // Ищем только по названию: в описаниях много латинских слов
+        // (PDF, editor, universal...), из-за них одиночные буквы
+        // находили «чужие» приложения
         for (NSDictionary *app in _list) {
             NSString *name = [app objectForKey:@"name"];
-            NSString *cat = [app objectForKey:@"category"];
-            NSString *desc = [app objectForKey:@"desc"];
-            NSString *author = [app objectForKey:@"author"];
-            if ((name && [[name lowercaseString] rangeOfString:q].location != NSNotFound) ||
-                (cat && [[cat lowercaseString] rangeOfString:q].location != NSNotFound) ||
-                (desc && [[desc lowercaseString] rangeOfString:q].location != NSNotFound) ||
-                (author && [[author lowercaseString] rangeOfString:q].location != NSNotFound)) {
+            if (name && [[name lowercaseString] rangeOfString:q].location != NSNotFound) {
                 [_filtered addObject:app];
             }
         }
@@ -194,6 +191,7 @@ static UIImage *RSDrawBackIcon(UIColor *color) {
     _empty.hidden = !(_filtered.count == 0 && q.length > 0);
     [_table reloadData];
 }
+
 
 #pragma mark - Загрузка иконок без гонки
 
