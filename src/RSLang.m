@@ -48,6 +48,8 @@ NSString *RSDisplayCategory(NSString *cat) {
     if ([cat isEqualToString:@"Твики"])        return RSSTR(@"Твики", @"Tweaks");
     if ([cat isEqualToString:@"Браузеры"])     return RSSTR(@"Браузеры", @"Browsers");
     if ([cat isEqualToString:@"Офисные"])      return RSSTR(@"Офисные", @"Office");
+    if ([cat isEqualToString:@"Настольные"])   return RSSTR(@"Настольные", @"Board games");
+
     return cat; // неизвестная категория — показываем как есть
 }
 

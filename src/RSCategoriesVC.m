@@ -14,42 +14,15 @@
 
 #pragma mark - Словарь групп
 
-// Имена групп и подкатегорий — внутренние ключи: они совпадают с
-// полем category в apps.json. Переводим только то, что видим на экране
-// (см. displayNameForCategory:), не трогая ключи — иначе сломается
-// appsForCategory:
+// Внутренние ключи совпадают с полем category в apps.json.
+// «Настольные» живут в «Игры», «Браузеры» и «Офисные» — в «Приложения»,
+// иначе они уходили в «Другое» как неизвестные категории
 + (NSDictionary *)groupMap {
     return [NSDictionary dictionaryWithObjectsAndKeys:
-            [NSArray arrayWithObjects:@"Аркады", @"Гонки", @"Головоломки", @"РПГ", @"Экшен", @"Стратегии", @"Симуляторы", nil], @"Игры",
-            [NSArray arrayWithObjects:@"Интернет", @"Общение", @"Видео", @"Музыка", @"Фото", @"Финансы", nil], @"Приложения",
+            [NSArray arrayWithObjects:@"Аркады", @"Гонки", @"Головоломки", @"РПГ", @"Экшен", @"Стратегии", @"Симуляторы", @"Настольные", nil], @"Игры",
+            [NSArray arrayWithObjects:@"Интернет", @"Общение", @"Видео", @"Музыка", @"Фото", @"Финансы", @"Браузеры", @"Офисные", nil], @"Приложения",
             [NSArray arrayWithObjects:@"Обои", @"Утилиты", @"Твики", nil], @"Другое",
             nil];
-}
-
-// Экранное имя категории: для известных категорий — локализованная строка,
-// для «случайных» из раздела «Другое» — как есть (их переводить нечем,
-// они приходят из каталога)
-- (NSString *)displayNameForCategory:(NSString *)cat {
-    if ([cat isEqualToString:@"Игры"])         return RSSTR(@"Игры", @"Games");
-    if ([cat isEqualToString:@"Приложения"])   return RSSTR(@"Приложения", @"Apps");
-    if ([cat isEqualToString:@"Другое"])       return RSSTR(@"Другое", @"Other");
-    if ([cat isEqualToString:@"Аркады"])       return RSSTR(@"Аркады", @"Arcade");
-    if ([cat isEqualToString:@"Гонки"])        return RSSTR(@"Гонки", @"Racing");
-    if ([cat isEqualToString:@"Головоломки"])  return RSSTR(@"Головоломки", @"Puzzles");
-    if ([cat isEqualToString:@"РПГ"])          return RSSTR(@"РПГ", @"RPG");
-    if ([cat isEqualToString:@"Экшен"])        return RSSTR(@"Экшен", @"Action");
-    if ([cat isEqualToString:@"Стратегии"])    return RSSTR(@"Стратегии", @"Strategy");
-    if ([cat isEqualToString:@"Симуляторы"])   return RSSTR(@"Симуляторы", @"Simulators");
-    if ([cat isEqualToString:@"Интернет"])     return RSSTR(@"Интернет", @"Internet");
-    if ([cat isEqualToString:@"Общение"])      return RSSTR(@"Общение", @"Social");
-    if ([cat isEqualToString:@"Видео"])        return RSSTR(@"Видео", @"Video");
-    if ([cat isEqualToString:@"Музыка"])       return RSSTR(@"Музыка", @"Music");
-    if ([cat isEqualToString:@"Фото"])         return RSSTR(@"Фото", @"Photo");
-    if ([cat isEqualToString:@"Финансы"])      return RSSTR(@"Финансы", @"Finance");
-    if ([cat isEqualToString:@"Обои"])         return RSSTR(@"Обои", @"Wallpapers");
-    if ([cat isEqualToString:@"Утилиты"])      return RSSTR(@"Утилиты", @"Utilities");
-    if ([cat isEqualToString:@"Твики"])        return RSSTR(@"Твики", @"Tweaks");
-    return cat;
 }
 
 - (BOOL)isKnownCategory:(NSString *)c {
@@ -112,8 +85,6 @@
     self.view.backgroundColor = [RSTheme pageBackground];
 
     // ВАЖНО: ivar держит таблицу (+1 от alloc), release в dealloc.
-    // Раньше здесь был ещё один release после addSubview — получался
-    // over-release и SIGSEGV при обращении к освобождённому объекту.
     _table = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
     _table.delegate = self;
     _table.dataSource = self;
@@ -140,8 +111,7 @@
 }
 
 // ВАЖНО: уведомление может прийти с фонового потока (загрузка каталога).
-// Вся работа с UIKit обязана идти только на main-потоке, иначе
-// reloadData с фона даёт случайные краши (objectForKey: по чужому объекту).
+// Вся работа с UIKit обязана идти только на main-потоке.
 - (void)updated:(NSNotification *)n {
     if ([NSThread isMainThread]) {
         [self refresh];
@@ -159,6 +129,13 @@
         ? [UIColor colorWithRed:0.85 green:0.86 blue:0.88 alpha:1.0]
         : [UIColor colorWithRed:0.75 green:0.75 blue:0.75 alpha:1.0];
     [_table reloadData];
+}
+
+// Экранное имя категории: внутренний ключ из JSON -> перевод на экране.
+// Для известных категорий берём общий словарь из RSLang, для «случайных»
+// из «Другое» — имя как есть
+- (NSString *)displayNameForCategory:(NSString *)cat {
+    return RSDisplayCategory(cat);
 }
 
 - (void)refresh {
@@ -218,6 +195,9 @@
     if ([cat isEqualToString:@"Обои"])         return @"🌄";
     if ([cat isEqualToString:@"Утилиты"])      return @"🔧";
     if ([cat isEqualToString:@"Твики"])        return @"⚙️";
+    if ([cat isEqualToString:@"Настольные"])   return @"🎲";
+    if ([cat isEqualToString:@"Браузеры"])     return @"🧭";
+    if ([cat isEqualToString:@"Офисные"])      return @"📄";
     return @"❓";
 }
 
@@ -241,6 +221,9 @@
     if ([cat isEqualToString:@"Обои"])         return [UIColor colorWithRed:0.10 green:0.62 blue:0.55 alpha:1.0];
     if ([cat isEqualToString:@"Утилиты"])      return [UIColor colorWithRed:0.95 green:0.60 blue:0.10 alpha:1.0];
     if ([cat isEqualToString:@"Твики"])        return [UIColor colorWithRed:0.55 green:0.35 blue:0.75 alpha:1.0];
+    if ([cat isEqualToString:@"Настольные"])   return [UIColor colorWithRed:0.55 green:0.45 blue:0.20 alpha:1.0];
+    if ([cat isEqualToString:@"Браузеры"])     return [UIColor colorWithRed:0.00 green:0.60 blue:0.70 alpha:1.0];
+    if ([cat isEqualToString:@"Офисные"])      return [UIColor colorWithRed:0.30 green:0.30 blue:0.60 alpha:1.0];
     return [UIColor grayColor];
 }
 

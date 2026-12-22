@@ -6,29 +6,10 @@
 #import "RSLang.h"
 #import "RSImageCache.h"
 
-// Экранное имя категории: внутренние ключи совпадают с полем category
-// в apps.json, их не переводим — показываем перевод только на экране
+// Экранное имя категории: общий словарь теперь живёт в RSLang
+// (RSDisplayCategory), дублировать список if-ов здесь больше не нужно
 static NSString *RSAppListDisplayName(NSString *cat) {
-    if ([cat isEqualToString:@"Игры"])         return RSSTR(@"Игры", @"Games");
-    if ([cat isEqualToString:@"Приложения"])   return RSSTR(@"Приложения", @"Apps");
-    if ([cat isEqualToString:@"Другое"])       return RSSTR(@"Другое", @"Other");
-    if ([cat isEqualToString:@"Аркады"])       return RSSTR(@"Аркады", @"Arcade");
-    if ([cat isEqualToString:@"Гонки"])        return RSSTR(@"Гонки", @"Racing");
-    if ([cat isEqualToString:@"Головоломки"])  return RSSTR(@"Головоломки", @"Puzzles");
-    if ([cat isEqualToString:@"РПГ"])          return RSSTR(@"РПГ", @"RPG");
-    if ([cat isEqualToString:@"Экшен"])        return RSSTR(@"Экшен", @"Action");
-    if ([cat isEqualToString:@"Стратегии"])    return RSSTR(@"Стратегии", @"Strategy");
-    if ([cat isEqualToString:@"Симуляторы"])   return RSSTR(@"Симуляторы", @"Simulators");
-    if ([cat isEqualToString:@"Интернет"])     return RSSTR(@"Интернет", @"Internet");
-    if ([cat isEqualToString:@"Общение"])      return RSSTR(@"Общение", @"Social");
-    if ([cat isEqualToString:@"Видео"])        return RSSTR(@"Видео", @"Video");
-    if ([cat isEqualToString:@"Музыка"])       return RSSTR(@"Музыка", @"Music");
-    if ([cat isEqualToString:@"Фото"])         return RSSTR(@"Фото", @"Photo");
-    if ([cat isEqualToString:@"Финансы"])      return RSSTR(@"Финансы", @"Finance");
-    if ([cat isEqualToString:@"Обои"])         return RSSTR(@"Обои", @"Wallpapers");
-    if ([cat isEqualToString:@"Утилиты"])      return RSSTR(@"Утилиты", @"Utilities");
-    if ([cat isEqualToString:@"Твики"])        return RSSTR(@"Твики", @"Tweaks");
-    return cat;
+    return RSDisplayCategory(cat);
 }
 
 @implementation RSAppListVC {
