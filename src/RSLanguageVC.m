@@ -78,7 +78,7 @@
     // на лету оставляет старую надпись под новой — получается наложение
     UIAlertView *a = [[UIAlertView alloc]
                       initWithTitle:RSSTR(@"Язык изменён", @"Language changed")
-                      message:RSSTR(@"Перезапустите RetroStore, чтобы новый язык применился ко всем экранам.",
+                      message:RSSTR(@"Язык применится при следующем запуске. Нажмите «Закрыть», чтобы выйти.",
                                     @"Restart RetroStore to apply the new language everywhere.")
                       delegate:self
                       cancelButtonTitle:RSSTR(@"Перезапустить", @"Restart")

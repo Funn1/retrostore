@@ -5,6 +5,7 @@
 #import "RSSearchVC.h"
 #import "RSThemeSettingsVC.h"
 #import "RSTheme.h"
+#import "RSLang.h"
 #import "RSIcons.h"
 #import "RSDataStore.h"
 
@@ -27,19 +28,19 @@
     NSLog(@"RetroStore build: git %s", RS_BUILD_ID);
 
     RSHomeVC *home = [[RSHomeVC alloc] init];
-    home.title = @"Обзор";
+    home.title = RSSTR(@"Обзор", @"Home");
 
     RSCategoriesVC *cats = [[RSCategoriesVC alloc] init];
-    cats.title = @"Категории";
+    cats.title = RSSTR(@"Категории", @"Categories");
 
     RSInstalledVC *installed = [[RSInstalledVC alloc] init];
-    installed.title = @"Установленные";
+    installed.title = RSSTR(@"Установленные", @"Installed");
 
     RSSearchVC *search = [[RSSearchVC alloc] init];
-    search.title = @"Поиск";
+    search.title = RSSTR(@"Поиск", @"Search");
 
     RSThemeSettingsVC *settings = [[RSThemeSettingsVC alloc] init];
-    settings.title = @"Настройки";
+    settings.title = RSSTR(@"Настройки", @"Settings");
 
     self.homeNav = [[UINavigationController alloc] initWithRootViewController:home];
     self.catNav  = [[UINavigationController alloc] initWithRootViewController:cats];
@@ -88,24 +89,26 @@
     // а выбранную — в selectedImageTintColor из styleBarsNow
     UIColor *ic = [UIColor blackColor];
 
-    UITabBarItem *t1 = [[UITabBarItem alloc] initWithTitle:@"Обзор" image:RSIconHome(ic) tag:0];
+    // Подписи вкладок короткие: длинные слова iOS 6 сжимает мелким
+    // шрифтом, и на узкой вкладке текст выглядит смазанным
+    UITabBarItem *t1 = [[UITabBarItem alloc] initWithTitle:RSSTR(@"Обзор", @"Home") image:RSIconHome(ic) tag:0];
     home.tabBarItem = t1;
     [t1 release];
 
-    UITabBarItem *t2 = [[UITabBarItem alloc] initWithTitle:@"Категории" image:RSIconGrid(ic) tag:1];
+    UITabBarItem *t2 = [[UITabBarItem alloc] initWithTitle:RSSTR(@"Категории", @"Categories") image:RSIconGrid(ic) tag:1];
     cats.tabBarItem = t2;
     [t2 release];
 
-    UITabBarItem *t3 = [[UITabBarItem alloc] initWithTitle:@"Установленные"
+    UITabBarItem *t3 = [[UITabBarItem alloc] initWithTitle:RSSTR(@"Установлено", @"Installed")
                                                      image:RSIconUpdates(ic) tag:2];
     installed.tabBarItem = t3;
     [t3 release];
 
-    UITabBarItem *t4 = [[UITabBarItem alloc] initWithTitle:@"Поиск" image:RSIconSearch(ic) tag:3];
+    UITabBarItem *t4 = [[UITabBarItem alloc] initWithTitle:RSSTR(@"Поиск", @"Search") image:RSIconSearch(ic) tag:3];
     search.tabBarItem = t4;
     [t4 release];
 
-    UITabBarItem *t5 = [[UITabBarItem alloc] initWithTitle:@"Настройки" image:RSIconGear(ic) tag:4];
+    UITabBarItem *t5 = [[UITabBarItem alloc] initWithTitle:RSSTR(@"Настройки", @"Settings") image:RSIconGear(ic) tag:4];
     settings.tabBarItem = t5;
     [t5 release];
 }
