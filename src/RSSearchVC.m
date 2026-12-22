@@ -69,10 +69,13 @@ static UIImage *RSDrawBackIcon(UIColor *color) {
     _pendingIcons = [[NSMutableDictionary alloc] init];
     _filtered = [[NSMutableArray alloc] init];
 
-    CGFloat w = [UIScreen mainScreen].bounds.size.width;
-    CGFloat h = [UIScreen mainScreen].bounds.size.height;
+    // Таблица — по реальным границам view, а не во весь экран:
+    // если таблица выше видимой области (навбар сверху, таббар снизу),
+    // нижние строки уходят под таббар, а скролл откатывает наверх
+    CGRect b = self.view.bounds;
 
-    _table = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, w, h) style:UITableViewStylePlain];
+    _table = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, b.size.width, b.size.height)
+                                                style:UITableViewStylePlain];
     _table.delegate = self;
     _table.dataSource = self;
     _table.separatorColor = [UIColor colorWithRed:0.88 green:0.89 blue:0.91 alpha:1.0];
@@ -81,7 +84,7 @@ static UIImage *RSDrawBackIcon(UIColor *color) {
     _table.backgroundColor = [RSTheme pageBackground];
 
     // Строка поиска — шапкой таблицы: прокручивается вместе со списком
-    _search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, w, 44)];
+    _search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, b.size.width, 44)];
     _search.placeholder = @"Поиск приложений";
     _search.delegate = self;
     _search.autocorrectionType = UITextAutocorrectionTypeNo;
@@ -90,7 +93,7 @@ static UIImage *RSDrawBackIcon(UIColor *color) {
 
     [self.view addSubview:_table];
 
-    _empty = [[UILabel alloc] initWithFrame:CGRectMake(0, 120, w, 60)];
+    _empty = [[UILabel alloc] initWithFrame:CGRectMake(0, 120, b.size.width, 60)];
     _empty.textAlignment = NSTextAlignmentCenter;
     _empty.textColor = [RSTheme secondaryText];
     _empty.font = [UIFont systemFontOfSize:15];
@@ -201,6 +204,31 @@ static NSString *RSNormalizeQuery(NSString *q) {
     return out;
 }
 
+// Совпадение по началу слова: запрос должен быть префиксом самого
+// названия или любого слова внутри него. Поиск «в любом месте»
+// («Shazam» по «h») сбивает с толку — в магазине ищут с начала
+static BOOL RSNameMatches(NSString *normName, NSString *q) {
+    if (normName.length == 0 || q.length == 0) return NO;
+    if ([normName hasPrefix:q]) return YES;
+
+    // Каждое слово названия (после пробела, точки, дефиса и т. п.)
+    NSUInteger len = normName.length;
+    for (NSUInteger i = 1; i < len; i++) {
+        unichar prev = [normName characterAtIndex:i - 1];
+        unichar cur  = [normName characterAtIndex:i];
+        BOOL prevIsSep = (prev == ' ' || prev == '-' || prev == '.' || prev == '_');
+        if (prevIsSep && (len - i) >= q.length) {
+            NSString *tail = [normName substringWithRange:NSMakeRange(i, q.length)];
+            if ([tail compare:q options:NSCaseInsensitiveSearch] == NSOrderedSame) {
+                return YES;
+            }
+        }
+        // cur не используется дальше по циклу — это ок, проверяем только границу
+        (void)cur;
+    }
+    return NO;
+}
+
 - (void)refilter {
     NSString *q = RSNormalizeQuery([_search.text lowercaseString]);
 
@@ -212,7 +240,7 @@ static NSString *RSNormalizeQuery(NSString *q) {
             NSString *name = [app objectForKey:@"name"];
             if (!name) continue;
             NSString *norm = RSNormalizeQuery(name);
-            if ([norm rangeOfString:q options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            if (RSNameMatches(norm, q)) {
                 [_filtered addObject:app];
             }
         }
