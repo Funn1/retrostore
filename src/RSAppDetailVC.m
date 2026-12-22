@@ -307,7 +307,9 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     [name release];
 
     UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(114, 62, w - 134, 18)];
-    meta.text = [NSString stringWithFormat:@"%@ · %@", [_app objectForKey:@"version"], [_app objectForKey:@"size"]];
+        meta.text = [NSString stringWithFormat:@"%@ · %@",
+                 [_app objectForKey:@"version"],
+                 RSDisplaySize([_app objectForKey:@"size"])];
     meta.font = [UIFont systemFontOfSize:13];
     meta.textColor = modern ? [RSTheme secondaryText] : [UIColor colorWithWhite:0.9 alpha:1.0];
     meta.backgroundColor = [UIColor clearColor];
@@ -315,7 +317,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     [meta release];
 
     UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(114, 82, w - 134, 18)];
-    cat.text = [_app objectForKey:@"category"];
+        cat.text = RSDisplayCategory([_app objectForKey:@"category"]);
     cat.font = [UIFont systemFontOfSize:13];
     cat.textColor = modern ? [RSTheme secondaryText] : [UIColor colorWithWhite:0.75 alpha:1.0];
     cat.backgroundColor = [UIColor clearColor];

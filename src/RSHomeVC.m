@@ -208,13 +208,12 @@ static UIColor *RSNavIconColor(void) {
 - (void)showAbout {
     NSString *ver = [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleVersion"];
     NSString *msg = [NSString stringWithFormat:
-                 @"%@\n%@: Funn\n%@: %@",
-                 RSSTR(@"RetroStore — магазин приложений для iOS 6.",
-                       @"RetroStore — app store for iOS 6."),
-                 RSSTR(@"Автор", @"Author"),
-                 RSSTR(@"Версия сборки", @"Build version"),
-                 ver ? ver : @"1.0"];
-
+                     @"%@\n%@: Funn\n%@: %@",
+                     RSSTR(@"RetroStore — магазин приложений для iOS 6.",
+                           @"RetroStore — app store for iOS 6."),
+                     RSSTR(@"Автор", @"Author"),
+                     RSSTR(@"Версия сборки", @"Build version"),
+                     ver ? ver : @"1.0"];
     UIAlertView *alert = [[UIAlertView alloc] initWithTitle:RSSTR(@"О программе", @"About")
                                                     message:msg
                                                delegate:nil
@@ -372,7 +371,9 @@ static UIColor *RSNavIconColor(void) {
         [name release];
 
         UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 62, textW, 18)];
-        sub.text = [NSString stringWithFormat:@"%@ · %@", [app objectForKey:@"category"], [app objectForKey:@"size"]];
+        sub.text = [NSString stringWithFormat:@"%@ · %@",
+                    RSDisplayCategory([app objectForKey:@"category"]),
+                    RSDisplaySize([app objectForKey:@"size"])];
         sub.font = [UIFont systemFontOfSize:13];
         sub.textColor = [UIColor colorWithWhite:0.9 alpha:1.0];
         sub.backgroundColor = [UIColor clearColor];
@@ -659,8 +660,10 @@ static UIColor *RSNavIconColor(void) {
 
     name.text = [app objectForKey:@"name"];
     name.textColor = [RSTheme primaryText];
-    meta.text = [NSString stringWithFormat:@"%@ · %@", [app objectForKey:@"category"], [app objectForKey:@"size"]];
-    cat.text = [app objectForKey:@"category"];
+    meta.text = [NSString stringWithFormat:@"%@ · %@",
+                 RSDisplayCategory([app objectForKey:@"category"]),
+                 RSDisplaySize([app objectForKey:@"size"])];
+    cat.text = RSDisplayCategory([app objectForKey:@"category"]);
     cat.textColor = [RSTheme accentColor];
 
     // Готовим ячейку к новому приложению: сбрасываем старую иконку

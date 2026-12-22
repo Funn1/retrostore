@@ -343,7 +343,8 @@ static BOOL RSNameMatches(NSString *normName, NSString *q) {
     name.text = [app objectForKey:@"name"];
     name.textColor = [RSTheme primaryText];
     meta.text = [NSString stringWithFormat:@"%@ · %@",
-                 [app objectForKey:@"category"], [app objectForKey:@"size"]];
+                 RSDisplayCategory([app objectForKey:@"category"]),
+                 RSDisplaySize([app objectForKey:@"size"])];
     ver.text = [app objectForKey:@"version"];
 
     [self loadImage:[app objectForKey:@"icon"] intoView:icon];

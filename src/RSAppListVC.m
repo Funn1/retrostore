@@ -249,7 +249,8 @@ static NSString *RSAppListDisplayName(NSString *cat) {
     name.textColor = [RSTheme primaryText];
 
     meta.text = [NSString stringWithFormat:@"%@ · %@",
-                 [app objectForKey:@"category"], [app objectForKey:@"size"]];
+                 RSDisplayCategory([app objectForKey:@"category"]),
+                 RSDisplaySize([app objectForKey:@"size"])];
 
     NSLog(@"[RSAppList] row %ld: до RSInstalledVersionForApp", (long)ip.row);
 

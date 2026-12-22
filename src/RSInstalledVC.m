@@ -245,7 +245,8 @@
         meta.text = author;
     } else {
         meta.text = [NSString stringWithFormat:@"%@ · %@",
-                     [app objectForKey:@"category"], [app objectForKey:@"size"]];
+                     RSDisplayCategory([app objectForKey:@"category"]),
+                     RSDisplaySize([app objectForKey:@"size"])];
     }
 
     inst.hidden = NO;
