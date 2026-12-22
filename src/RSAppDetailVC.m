@@ -365,7 +365,11 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         instVer = nil;
     }
     if (instVer) {
-        BOOL actual = RSVersionsSame(instVer, [_app objectForKey:@"version"]);
+        // Установленная версия не старее каталоговой — «УСТАНОВЛЕНО».
+        // Раньше при 2.5.0 на телефоне и 2.4.0 в каталоге кнопка упорно
+        // предлагала «обновиться» на более старую версию — сравнение
+        // было только на равенство, а не «не младше»
+        BOOL actual = RSVersionsAtLeast(instVer, [_app objectForKey:@"version"]);
         // Актуальная версия стоит — «УСТАНОВЛЕНО» (тап не запустит скачивание),
         // устаревшая — «ОБНОВИТЬ»
         [btn setTitle:(actual ? @"УСТАНОВЛЕНО" : @"ОБНОВИТЬ") forState:UIControlStateNormal];
@@ -618,12 +622,12 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
 }
 
 - (void)downloadTapped {
-    // Приложение уже стоит в актуальной версии — качать нечего.
+    // Приложение уже стоит в неустаревшей версии — качать нечего.
     // Кнопка при этом называется «УСТАНОВЛЕНО», но остаётся активной:
     // тап объясняет, почему ничего не происходит
     NSString *instVerNow = RSInstalledVersionForApp(_app);
     if (instVerNow && RSBundleReallyInstalled(_app) &&
-        RSVersionsSame(instVerNow, [_app objectForKey:@"version"])) {
+        RSVersionsAtLeast(instVerNow, [_app objectForKey:@"version"])) {
         UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Уже установлено"
                                                     message:[NSString stringWithFormat:@"%@ версии %@ стоит на устройстве.",
                                                              [_app objectForKey:@"name"], instVerNow]

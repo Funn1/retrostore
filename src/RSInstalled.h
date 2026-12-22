@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #define RS_INSTALLED_PLIST @"/var/mobile/Library/RetroStore/installed.plist"
+
 #define RSInstalledChangedNotification @"RSInstalledChanged"
 
 __attribute__((unused)) static void RSLogLine(NSString *line) {
@@ -182,6 +183,30 @@ __attribute__((unused)) static BOOL RSVersionsSame(NSString *a, NSString *b) {
         if (va != vb) return NO;
     }
     return YES;
+}
+
+// -1: a < b; 0: равны; 1: a > b. Сравнение по числовым компонентам
+// версий, суффиксы вроде «0-stable» превращаются в 0 через intValue
+static int RSVersionsCompare(NSString *a, NSString *b) {
+    if (!a || !b) return 0;
+    if ([a isEqualToString:b]) return 0;
+
+    NSArray *pa = [a componentsSeparatedByString:@"."];
+    NSArray *pb = [b componentsSeparatedByString:@"."];
+    NSUInteger n = (pa.count > pb.count) ? pa.count : pb.count;
+    for (NSUInteger i = 0; i < n; i++) {
+        int va = 0, vb = 0;
+        if (i < pa.count) va = [[pa objectAtIndex:i] intValue];
+        if (i < pb.count) vb = [[pb objectAtIndex:i] intValue];
+        if (va < vb) return -1;
+        if (va > vb) return 1;
+    }
+    return 0;
+}
+
+// Установленная версия не старее каталоговой — обновлять нечего
+__attribute__((unused)) static BOOL RSVersionsAtLeast(NSString *installed, NSString *catalog) {
+    return RSVersionsCompare(installed, catalog) >= 0;
 }
 
 // Загрузка данных по ссылке с явным таймаутом (dataWithContentsOfURL
