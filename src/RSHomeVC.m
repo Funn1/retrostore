@@ -396,7 +396,7 @@ static UIColor *RSNavIconColor(void) {
         // на iOS 6 системная «стеклянная» кнопка рисует свой белый фон
         // и прячет белый текст.
         UIButton *dl = [UIButton buttonWithType:UIButtonTypeCustom];
-        dl.frame = CGRectMake(w - 104, 118, 92, 30);
+        dl.frame = CGRectMake(w - 104, 126, 92, 30);
         [dl setTitle:@"Установить" forState:UIControlStateNormal];
         dl.titleLabel.font = [UIFont boldSystemFontOfSize:13];
         [dl setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
