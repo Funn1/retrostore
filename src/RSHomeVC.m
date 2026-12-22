@@ -10,6 +10,12 @@
 #import "RSInstalled.h"
 #import "RSImageCache.h"
 
+// Задержка на слайде перед автопрокруткой, секунд
+#define RS_SLIDER_INTERVAL 7.0
+
+// Максимум слайдов: 8 страниц
+#define RS_FRESH_LIMIT 8
+
 #pragma mark - Иконки шапки: лупа и три точки, два стиля
 
 static UIImage *RSDrawSearchIcon(UIColor *color, BOOL flat) {
@@ -170,6 +176,27 @@ static UIColor *RSNavIconColor(void) {
     [super dealloc];
 }
 
+#pragma mark - Автопрокрутка слайдера
+
+// Пауза автопрокрутки
+- (void)stopAutoTimer {
+    [_timer invalidate];
+    [_timer release];
+    _timer = nil;
+}
+
+// Запуск автопрокрутки: только когда есть хотя бы 2 слайда и не открыт поиск
+- (void)startAutoTimer {
+    [self stopAutoTimer];
+    if (_featured.count > 1 && !_searching) {
+        _timer = [[NSTimer scheduledTimerWithTimeInterval:RS_SLIDER_INTERVAL
+                                                   target:self
+                                                 selector:@selector(autoScroll)
+                                                 userInfo:nil
+                                                  repeats:YES] retain];
+    }
+}
+
 // Запускает загрузку каталога. ВАЖНО: стор сам записывает каталог и избранные
 // (storeApps внутри RSDataStore) — повторные setAllApps/setFeaturedApps здесь
 // больше не нужны. Блок копируется стором на кучу и удерживает self, пока
@@ -237,10 +264,6 @@ static UIColor *RSNavIconColor(void) {
 
 #pragma mark - Свежие добавления для слайдера
 
-// Максимум слайдов: 8 страниц — на 4-секундной автопрокрутке это
-// полминуты до возврата к первому слайду
-#define RS_FRESH_LIMIT 8
-
 // Выбирает свежие добавленные приложения из каталога.
 // Если в записях есть поле с датой (added / date / timestamp) — сортируем
 // по нему, новые первыми. Если поля нет — берём последние N записей
@@ -307,9 +330,7 @@ static UIColor *RSNavIconColor(void) {
 - (void)refresh {
     RSDataStore *store = [RSDataStore sharedStore];
 
-    [_timer invalidate];
-    [_timer release];
-    _timer = nil;
+    [self stopAutoTimer];
 
     // Слайдер показывает свежие добавленные приложения, а не статичный набор
     [_featured release];
@@ -351,6 +372,7 @@ static UIColor *RSNavIconColor(void) {
             [slide.layer insertSublayer:grad atIndex:0];
         }
 
+        // Иконка справа: занимает по вертикали 40..112, по горизонтали w-92..w-20
         UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(w - 92, 40, 72, 72)];
         icon.layer.cornerRadius = [RSTheme isModern] ? 17.0 : 14.0;
         icon.clipsToBounds = YES;
@@ -359,7 +381,11 @@ static UIColor *RSNavIconColor(void) {
         [slide addSubview:icon];
         [icon release];
 
-        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(16, 36, w - 120, 24)];
+        // Текстовая колонка — до иконки: 16..w-104. Всё текстовое живёт в ней,
+        // чтобы описание не наезжало на иконку и кнопку
+        CGFloat textW = w - 120;
+
+        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(16, 36, textW, 24)];
         name.text = [app objectForKey:@"name"];
         name.font = [UIFont boldSystemFontOfSize:19];
         name.textColor = [UIColor whiteColor];
@@ -367,7 +393,7 @@ static UIColor *RSNavIconColor(void) {
         [slide addSubview:name];
         [name release];
 
-        UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 62, w - 120, 18)];
+        UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 62, textW, 18)];
         sub.text = [NSString stringWithFormat:@"%@ · %@", [app objectForKey:@"category"], [app objectForKey:@"size"]];
         sub.font = [UIFont systemFontOfSize:13];
         sub.textColor = [UIColor colorWithWhite:0.9 alpha:1.0];
@@ -375,24 +401,24 @@ static UIColor *RSNavIconColor(void) {
         [slide addSubview:sub];
         [sub release];
 
-        // Описание приложения (до 3 строк). Кнопка переехала под иконку
-        // справа, поэтому описание может занимать всю ширину текста
+        // Описание: ровно 2 строки внутри текстовой колонки (84..118).
+        // Третья строка больше не влезает — раньше она залезала под иконку
+        // и под кнопку, как на скриншоте с Foxit PDF и Adobe Reader
         NSString *descText = [app objectForKey:@"desc"];
         if (descText && descText.length > 0) {
-            UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 84, w - 32, 56)];
+            UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 84, textW, 34)];
             desc.text = descText;
             desc.font = [UIFont systemFontOfSize:12];
             desc.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
             desc.backgroundColor = [UIColor clearColor];
-            desc.numberOfLines = 3;
+            desc.numberOfLines = 2;
             desc.lineBreakMode = NSLineBreakByTruncatingTail;
             [slide addSubview:desc];
             [desc release];
         }
 
-        // Кнопка «Установить» — под иконкой приложения: иконка занимает
-        // y 40..112, кнопка сразу под ней. Ширина 92: заголовок из
-        // 10 букв влезает в шрифт 13 без усечения.
+        // Кнопка «Установить» — под иконкой: иконка занимает y 40..112,
+        // кнопка сразу под ней (118..148), вне текстовой колонки.
         // Тег 1000 + индекс слайда, по нему в sliderDownload: находим
         // запись приложения. ВАЖНО: тип Custom, а не RoundedRect —
         // на iOS 6 системная «стеклянная» кнопка рисует свой белый фон
@@ -422,13 +448,7 @@ static UIColor *RSNavIconColor(void) {
     _table.tableHeaderView = _searching ? _searchHeader : _header;
     [_table reloadData];
 
-    if (_featured.count > 1) {
-        _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
-                                                   target:self
-                                                 selector:@selector(autoScroll)
-                                                 userInfo:nil
-                                                  repeats:YES] retain];
-    }
+    [self startAutoTimer];
 }
 
 // Тап-жест не должен начинаться на UIButton — иначе кнопка «Установить»
@@ -442,21 +462,13 @@ static UIColor *RSNavIconColor(void) {
     if (i < 0 || i >= (NSInteger)_featured.count) return;
     NSDictionary *app = [_featured objectAtIndex:i];
 
-    [_timer invalidate];
-    [_timer release];
-    _timer = nil;
+    [self stopAutoTimer];
 
     RSAppDetailVC *detail = [[RSAppDetailVC alloc] initWithApp:app];
     [self.navigationController pushViewController:detail animated:YES];
     [detail release];
 
-    if (_featured.count > 1 && !_searching) {
-        _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
-                                                   target:self
-                                                 selector:@selector(autoScroll)
-                                                 userInfo:nil
-                                                  repeats:YES] retain];
-    }
+    [self startAutoTimer];
 }
 
 - (void)autoScroll {
@@ -470,9 +482,7 @@ static UIColor *RSNavIconColor(void) {
 - (void)sliderTapped:(UITapGestureRecognizer *)tap {
     // Сброс таймера при тапе: автопрокрутка не мешает пользователю,
     // перезапустим её заново после открытия деталей
-    [_timer invalidate];
-    [_timer release];
-    _timer = nil;
+    [self stopAutoTimer];
 
     CGPoint p = [tap locationInView:_slider];
     NSInteger page = floor(p.x / self.view.bounds.size.width);
@@ -482,21 +492,47 @@ static UIColor *RSNavIconColor(void) {
     [self.navigationController pushViewController:detail animated:YES];
     [detail release];
 
-    if (_featured.count > 1 && !_searching) {
-        _timer = [[NSTimer scheduledTimerWithTimeInterval:4.0
-                                                   target:self
-                                                 selector:@selector(autoScroll)
-                                                 userInfo:nil
-                                                  repeats:YES] retain];
-    }
+    [self startAutoTimer];
 }
 
-// Загрузка с кэшем и защитой: картинку получает только тот элемент,
-// который всё ещё ждёт именно этот URL — при прокрутке ничего не перепутается.
-// ВАЖНО: иконки через RSImageForIcon из RSImageCache — у него правильный
-// сетевой путь (dataWithContentsOfURL), память и дисковый кэш. Старый
-// RSHomeCachedImage через RSFetchNSData (sendSynchronousRequest) на этом
-// телефоне возвращает nil молча — отсюда «JSON есть, иконок нет».
+#pragma mark - Прокрутка слайдера вручную
+
+// Пока пользователь листает пальцем, автопрокрутка стоит на паузе —
+// иначе таймер срывал свайп и листал слайды «поверх» руки.
+// Возобновляем только когда прокрутка полностью успокоилась
+
+- (void)scrollViewWillBeginDragging:(UIScrollView *)sv {
+    if (sv == _slider) [self stopAutoTimer];
+}
+
+- (void)scrollViewDidEndDragging:(UIScrollView *)sv willDecelerate:(BOOL)decelerate {
+    if (sv == _slider && !decelerate) [self startAutoTimer];
+}
+
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)sv {
+    if (sv != _slider) return;
+
+    // После ручного флика пересчитываем текущую страницу по факту,
+    // иначе точка на UIPageControl отставала на один слайд
+    CGFloat w = self.view.bounds.size.width;
+    NSInteger page = (NSInteger)floor((_slider.contentOffset.x + w / 2.0) / w);
+    if (page < 0) page = 0;
+    if (page >= (NSInteger)_featured.count) page = (NSInteger)_featured.count - 1;
+    _dots.currentPage = page;
+
+    [self startAutoTimer];
+}
+
+// Анимированная автопрокрутка тоже заканчивается здесь — стартуем
+// следующий отсчёт только после того, как анимация дошла до слайда
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)sv {
+    if (sv == _slider) [self startAutoTimer];
+}
+
+#pragma mark - Загрузка иконок без гонки
+
+// Ключ — NSValue вокруг view, проверка URL при возврате:
+// при reuse ячейка не получит чужую иконку
 - (void)loadImage:(NSString *)urlString intoView:(UIImageView *)view {
     view.image = nil;
     if (!urlString || urlString.length < 5) return;
@@ -533,6 +569,7 @@ static UIColor *RSNavIconColor(void) {
     _empty.text = @"Загрузка каталога…";
     _empty.hidden = _list.count > 0;
     [_table reloadData];
+    [self startAutoTimer];
 }
 
 - (void)refilter {
@@ -654,7 +691,6 @@ static UIColor *RSNavIconColor(void) {
     // не даст картинкам перепутаться при быстрых прокрутках,
     // а RSImageCache отдаёт повторные иконки из памяти.
     [self loadImage:[app objectForKey:@"icon"] intoView:icon];
-
 
     return cell;
 }
