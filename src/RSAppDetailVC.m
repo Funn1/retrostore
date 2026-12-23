@@ -225,6 +225,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     NSString *_dlPrimary;
     NSString *_dlAlt;
     int _dlAttempt;
+    UIBackgroundTaskIdentifier _bgTask;   // фоновая задача на время скачивания
 }
 
 - (id)initWithApp:(NSDictionary *)app {
@@ -237,6 +238,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
 }
 
 - (void)dealloc {
+    [self endKeepAlive];
     [self cancelConnection];
     [_app release];
     [_shots release];
@@ -250,6 +252,27 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     [_dlPrimary release];
     [_dlAlt release];
     [super dealloc];
+}
+
+#pragma mark - Удержание приложения при скачивании
+
+// Фоновая задача: без неё iOS усыпляет приложение сразу при блокировке
+// экрана или уходе в фон, и соединение обрывается. С задачей система
+// даёт около 10 минут работы в фоне — скачивание успевает дотянуть
+- (void)beginKeepAlive {
+    if (_bgTask != UIBackgroundTaskInvalid) return;
+    UIApplication *app = [UIApplication sharedApplication];
+    _bgTask = [app beginBackgroundTaskWithExpirationHandler:^{
+        [app endBackgroundTask:_bgTask];
+        _bgTask = UIBackgroundTaskInvalid;
+    }];
+}
+
+- (void)endKeepAlive {
+    if (_bgTask != UIBackgroundTaskInvalid) {
+        [[UIApplication sharedApplication] endBackgroundTask:_bgTask];
+        _bgTask = UIBackgroundTaskInvalid;
+    }
 }
 
 - (void)loadView {
@@ -613,6 +636,11 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     _dlOverlay = nil;
     [_dlCircle release];
     _dlCircle = nil;
+
+    // Скачивание закончилось (успех или ошибка) — гасим удержание
+    // и разрешаем экрану гаснуть снова
+    [self endKeepAlive];
+    [[UIApplication sharedApplication] setIdleTimerDisabled:NO];
 }
 
 // Открываем файл заново с нуля: при повторной попытке старое содержимое стирается
@@ -710,6 +738,12 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         [a release];
         return;
     }
+
+    // Удержание приложения: фоновая задача не даёт iOS усыпить процесс
+    // при блокировке экрана или кнопке Home, а запрет простоя не гасит
+    // экран — для больших файлов это надёжнее 10-минутной фоновой задачи
+    [self beginKeepAlive];
+    [[UIApplication sharedApplication] setIdleTimerDisabled:YES];
 
     [self showDownloadOverlay];
     [self startDownloadWithURL:[NSURL URLWithString:_dlPrimary]];
