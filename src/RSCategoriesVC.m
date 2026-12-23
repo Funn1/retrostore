@@ -19,7 +19,7 @@
 // иначе они уходили в «Другое» как неизвестные категории
 + (NSDictionary *)groupMap {
     return [NSDictionary dictionaryWithObjectsAndKeys:
-            [NSArray arrayWithObjects:@"Аркады", @"Гонки", @"Головоломки", @"РПГ", @"Экшен", @"Стратегии", @"Симуляторы", @"Настольные", nil], @"Игры",
+            [NSArray arrayWithObjects:@"Аркады", @"Гонки", @"Головоломки", @"Логические", @"РПГ", @"Экшен", @"Стратегии", @"Симуляторы", @"Настольные", nil], @"Игры",
             [NSArray arrayWithObjects:@"Новости", @"Интернет", @"Общение", @"Мультимедиа", @"Видео", @"Музыка", @"Фото", @"Финансы", @"Браузеры", @"Офисные", @"Текст", nil], @"Приложения",
             [NSArray arrayWithObjects:@"Обои", @"Утилиты", @"Твики", nil], @"Другое",
             nil];
@@ -201,6 +201,7 @@
 	if ([cat isEqualToString:@"Новости"])      return @"📰";
     if ([cat isEqualToString:@"Мультимедиа"])  return @"🎞";
     if ([cat isEqualToString:@"Текст"])        return @"📝";
+	if ([cat isEqualToString:@"Логические"])   return @"🧠";
 
     return @"❓";
 }
@@ -231,6 +232,7 @@
 	if ([cat isEqualToString:@"Новости"])      return [UIColor colorWithRed:0.85 green:0.55 blue:0.10 alpha:1.0];
     if ([cat isEqualToString:@"Мультимедиа"])  return [UIColor colorWithRed:0.65 green:0.20 blue:0.45 alpha:1.0];
     if ([cat isEqualToString:@"Текст"])        return [UIColor colorWithRed:0.35 green:0.55 blue:0.75 alpha:1.0];
+	if ([cat isEqualToString:@"Логические"])   return [UIColor colorWithRed:0.85 green:0.55 blue:0.20 alpha:1.0];
 
     return [UIColor grayColor];
 }

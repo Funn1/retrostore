@@ -299,16 +299,22 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     [self.view addSubview:icon];
     [icon release];
 
-    UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(114, 36, w - 134, 24)];
+    // Название: две строки с переносом по словам, длинные имена
+    // («Assassin's Creed Identity») больше не обрезаются в карточке.
+    // Для коротких названий текст остаётся одной строкой — вид прежний
+    UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(114, 32, w - 134, 44)];
     name.text = [_app objectForKey:@"name"];
     name.font = [UIFont boldSystemFontOfSize:19];
+    name.numberOfLines = 2;
+    name.lineBreakMode = NSLineBreakByWordWrapping;
     name.textColor = modern ? [RSTheme primaryText] : [UIColor whiteColor];
     name.backgroundColor = [UIColor clearColor];
     [self.view addSubview:name];
     [name release];
 
-    UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(114, 62, w - 134, 18)];
-        meta.text = [NSString stringWithFormat:@"%@ · %@",
+    // Мета, категория и автор сдвинуты ниже: название занимает место до 76
+    UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(114, 82, w - 134, 18)];
+    meta.text = [NSString stringWithFormat:@"%@ · %@",
                  [_app objectForKey:@"version"],
                  RSDisplaySize([_app objectForKey:@"size"])];
     meta.font = [UIFont systemFontOfSize:13];
@@ -317,8 +323,8 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     [self.view addSubview:meta];
     [meta release];
 
-    UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(114, 82, w - 134, 18)];
-        cat.text = RSDisplayCategory([_app objectForKey:@"category"]);
+    UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(114, 102, w - 134, 18)];
+    cat.text = RSDisplayCategory([_app objectForKey:@"category"]);
     cat.font = [UIFont systemFontOfSize:13];
     cat.textColor = modern ? [RSTheme secondaryText] : [UIColor colorWithWhite:0.75 alpha:1.0];
     cat.backgroundColor = [UIColor clearColor];
@@ -329,7 +335,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     NSString *author = [_app objectForKey:@"author"];
     if (!author || author.length == 0) author = [_app objectForKey:@"developer"];
     if (author && author.length > 0) {
-        UILabel *auth = [[UILabel alloc] initWithFrame:CGRectMake(114, 102, w - 134, 14)];
+        UILabel *auth = [[UILabel alloc] initWithFrame:CGRectMake(114, 122, w - 134, 14)];
         auth.text = [NSString stringWithFormat:@"Автор: %@", author];
         auth.font = [UIFont systemFontOfSize:12];
         auth.textColor = modern ? [RSTheme secondaryText] : [UIColor colorWithWhite:0.8 alpha:1.0];
@@ -343,7 +349,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
     // На iOS 6 это единственный способ гарантированно получить цветной фон
     // и читаемый белый заголовок
     UIButton *btn = [UIButton buttonWithType:(modern ? UIButtonTypeCustom : UIButtonTypeRoundedRect)];
-    btn.frame = CGRectMake(114, 140, 150, 34);
+    btn.frame = CGRectMake(114, 150, 150, 34);
     btn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
     if (modern) {
         [btn setBackgroundImage:[RSTheme solidImageWithColor:[RSTheme accentColor]]
@@ -377,7 +383,7 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         // устаревшая — «ОБНОВИТЬ»
         [btn setTitle:(actual ? @"УСТАНОВЛЕНО" : @"ОБНОВИТЬ") forState:UIControlStateNormal];
 
-        UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(114, 172, w - 134, 18)];
+        UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(114, 188, w - 134, 18)];
         st.font = [UIFont systemFontOfSize:12];
         st.backgroundColor = [UIColor clearColor];
         st.text = actual

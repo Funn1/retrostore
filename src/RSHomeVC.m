@@ -362,15 +362,21 @@ static UIColor *RSNavIconColor(void) {
         // чтобы описание не наезжало на иконку и кнопку
         CGFloat textW = w - 120;
 
-        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(16, 36, textW, 24)];
+        // Название: две строки с переносом по словам — длинные имена
+        // («Assassin's Creed Identity») больше не режутся в слайде.
+        // Короткие остаются одной строкой, вид не меняется
+        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(16, 30, textW, 44)];
         name.text = [app objectForKey:@"name"];
         name.font = [UIFont boldSystemFontOfSize:19];
+        name.numberOfLines = 2;
+        name.lineBreakMode = NSLineBreakByWordWrapping;
         name.textColor = [UIColor whiteColor];
         name.backgroundColor = [UIColor clearColor];
         [slide addSubview:name];
         [name release];
 
-        UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 62, textW, 18)];
+        // Мета сдвинута ниже: название занимает место до 74
+        UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 76, textW, 18)];
         sub.text = [NSString stringWithFormat:@"%@ · %@",
                     RSDisplayCategory([app objectForKey:@"category"]),
                     RSDisplaySize([app objectForKey:@"size"])];
@@ -380,12 +386,11 @@ static UIColor *RSNavIconColor(void) {
         [slide addSubview:sub];
         [sub release];
 
-        // Описание: ровно 2 строки внутри текстовой колонки (84..118).
-        // Третья строка больше не влезает — раньше она залезала под иконку
-        // и под кнопку, как на скриншоте с Foxit PDF и Adobe Reader
+        // Описание: ровно 2 строки внутри текстовой колонки (96..130).
+        // Не наезжает ни на иконку (40..112, но правее), ни на кнопку
         NSString *descText = [app objectForKey:@"desc"];
         if (descText && descText.length > 0) {
-            UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 84, textW, 34)];
+            UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(16, 96, textW, 34)];
             desc.text = descText;
             desc.font = [UIFont systemFontOfSize:12];
             desc.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
@@ -397,7 +402,7 @@ static UIColor *RSNavIconColor(void) {
         }
 
         // Кнопка «Установить» — под иконкой: иконка занимает y 40..112,
-        // кнопка сразу под ней (118..148), вне текстовой колонки.
+        // кнопка сразу под ней (126..156), вне текстовой колонки.
         // Тег 1000 + индекс слайда, по нему в sliderDownload: находим
         // запись приложения. ВАЖНО: тип Custom, а не RoundedRect —
         // на iOS 6 системная «стеклянная» кнопка рисует свой белый фон
@@ -628,14 +633,21 @@ static UIColor *RSNavIconColor(void) {
         [cell.contentView addSubview:icon];
         [icon release];
 
-        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(76, 14, 150, 20)];
+        // Название: две строки (10..44) и на всю ширину справа от иконки —
+        // раньше колонка была всего 150 px и длинные имена резались.
+        // Перенос по словам, шрифт чуть компактнее, чтобы вторая строка
+        // уместилась в высоту ячейки
+        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(76, 10, 232, 34)];
         name.tag = 2;
-        name.font = [UIFont boldSystemFontOfSize:16];
+        name.font = [UIFont boldSystemFontOfSize:15];
+        name.numberOfLines = 2;
+        name.lineBreakMode = NSLineBreakByWordWrapping;
         name.backgroundColor = [UIColor clearColor];
         [cell.contentView addSubview:name];
         [name release];
 
-        UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(76, 36, 150, 16)];
+        // Мета и категория сдвинуты ниже под двухстрочное название
+        UILabel *meta = [[UILabel alloc] initWithFrame:CGRectMake(76, 46, 232, 14)];
         meta.tag = 3;
         meta.font = [UIFont systemFontOfSize:12];
         meta.textColor = [UIColor grayColor];
@@ -643,7 +655,7 @@ static UIColor *RSNavIconColor(void) {
         [cell.contentView addSubview:meta];
         [meta release];
 
-        UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(76, 54, 150, 14)];
+        UILabel *cat = [[UILabel alloc] initWithFrame:CGRectMake(76, 60, 232, 14)];
         cat.tag = 4;
         cat.font = [UIFont systemFontOfSize:12];
         cat.backgroundColor = [UIColor clearColor];
