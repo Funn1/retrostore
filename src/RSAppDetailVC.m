@@ -1006,13 +1006,8 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
         return;
     }
 
-    if (alertView.tag == 1) {
-        if (buttonIndex == 0) {
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                system("reboot");
-            });
-        }
-    }
+    // Ветка «Перезагрузить» убрана: предложение перезагрузки больше
+    // не показывается, а мёртвый обработчик с system("reboot") удалён
 }
 
 #pragma mark - Установка скачанного пакета
@@ -1131,9 +1126,10 @@ static NSString *RSExtractHTMLValue(NSString *html, NSString *field) {
                 // Кнопка сразу показывает, что приложение установлено
                 [_btn setTitle:@"УСТАНОВЛЕНО" forState:UIControlStateNormal];
 
+                // Окно успеха без предложения перезагрузки: одна кнопка «Ок»
                 [self showDelayedAlertWithTitle:@"Установлено!"
-                                         message:@"Перезагрузить устройство сейчас?"
-                                         buttons:[NSArray arrayWithObjects:@"Перезагрузить", @"Позже", nil]];
+                                         message:@"Приложение установлено."
+                                         buttons:nil];
             } else {
                 // Читаем настоящий вывод хелпера из лога
                 NSString *log = [NSString stringWithContentsOfFile:
